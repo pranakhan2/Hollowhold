@@ -179,9 +179,8 @@ prepared meals) are placeholders.
 
 1. ~~Split into modules~~ (done 2026-12-02; tuning values moved to `config/`; crew loop moved to `sim/crew.js`,
    which the jobs tests now run directly). Still open: browser tests that drive the game through `__lab`.
-2. **Hunger:** a need meter per citizen; eat the nearest edible item; slow down when starving. Uses `nutrition`.
-3. **Stockpile filters** by category (wood only, food only...), built on `isA`.
-4. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
+2. **Stockpile filters** by category (wood only, food only...), built on `isA`.
+3. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
    inward, with the same safety check as digging) and whether rooms need two-block headroom.
    - **First, simple building:** a Build tool that marks cells to fill with a block (walls, filling holes) using
      stone or logs from the stockpiles: someone fetches the material and places it. Placing must keep everything
@@ -190,26 +189,33 @@ prepared meals) are placeholders.
    - **Later, decorations and fittings:**
      - **Torches** to light dark areas: a placed item on a wall or floor. They need local light; the simplest fit is
        baking it into vertex colours like sky light (spread a few blocks, redone when a torch is placed or removed),
-       plus a warm flicker in the shader. They matter most once day and night (6) makes nights dark.
+       plus a warm flicker in the shader. They matter most once day and night (5) makes nights dark.
      - **Windows with wooden shutters** set into walls: a block type that lets light through (and counts as open for
        sky light), with shutters that open and close.
      - **Flooring:** planks or paving laid on the top face of a floor block, changing how it looks (and perhaps
        walking speed) without changing the block grid.
      - Further fittings (doors, furniture) later. Each new kind of placed object goes into the save (bump `SAVE_VERSION`).
-5. Water flow, falling unsupported blocks, more citizens and skills. (Saving and loading: done 2026-12-02.)
-6. **Day and night, weather** (planned, not started). Hook: `updateSky(t)` in `render/sky.js`. Day and night moves
+4. Water flow, falling unsupported blocks, more citizens and skills. (Saving and loading: done 2026-12-02.)
+5. **Day and night, weather** (planned, not started). Hook: `updateSky(t)` in `render/sky.js`. Day and night moves
    `sky.sun` and blends `zenith`, `horizon` and `sunColour` over the day, and the terrain lighting and fog follow
    automatically. Night also needs a moon or ambient floor and maybe lit torches. Weather raises `sky.cover`; rain
    and snow would be a particle pass, and wind could drive `sky.wind`. A clock would live in the sim (`W.time`) and
    go into the save.
-7. **Fishing and trapping small game:** more food sources, best done after hunger (2) so food matters. Both fill
-   the empty `fish` and `meat` branches in `config/items.json`.
+6. **Fishing and trapping small game:** more food sources. Both fill the empty `fish` and `meat` branches in
+   `config/items.json`. Until needs (7) arrive, food is only gathered and stockpiled; it starts to matter then.
    - **Fishing:** a person stands on the shore next to open water (they can't work from the water) and fishes for a
      while, with a catch chance per attempt; the shore `openness` value from the mesher suggests deeper, fishier
      water. A fishing-spot zone, or a Fish tool like Forage.
    - **Trapping:** small animals (rabbits, birds) as wandering entities like trees and bushes, not voxels. Set traps
      as a zone or placed item; a trap catches what passes over it, and someone checks it and hauls the catch. Needs
      a small animal model, simple wandering, and trap state in the save (bump `SAVE_VERSION`).
+7. **Needs and psychology** (moved later on purpose: the world, building and food sources come first). Each new
+   per-person value goes into the save (bump `SAVE_VERSION`).
+   - **Hunger:** a need meter per citizen; eat the nearest edible item; slow down when starving. Uses `nutrition`.
+   - **Happiness:** a mood that rises and falls with how life goes: food (and its variety), rest, light versus
+     darkness, comfortable rooms, decorations and flooring, hard or pleasant work.
+   - **Psychology:** personalities with likes and dislikes, relationships between citizens, stress that builds and
+     needs relief; unhappy or stressed people work slower or take breaks.
 
 **Decisions still open**
 
