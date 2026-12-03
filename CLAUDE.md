@@ -189,6 +189,14 @@ prepared meals) are placeholders.
    automatically. Night also needs a moon or ambient floor and maybe lit torches. Weather raises `sky.cover`; rain
    and snow would be a particle pass, and wind could drive `sky.wind`. A clock would live in the sim (`W.time`) and
    go into the save.
+7. **Fishing and trapping small game:** more food sources, best done after hunger (2) so food matters. Both fill
+   the empty `fish` and `meat` branches in `config/items.json`.
+   - **Fishing:** a person stands on the shore next to open water (they can't work from the water) and fishes for a
+     while, with a catch chance per attempt; the shore `openness` value from the mesher suggests deeper, fishier
+     water. A fishing-spot zone, or a Fish tool like Forage.
+   - **Trapping:** small animals (rabbits, birds) as wandering entities like trees and bushes, not voxels. Set traps
+     as a zone or placed item; a trap catches what passes over it, and someone checks it and hauls the catch. Needs
+     a small animal model, simple wandering, and trap state in the save (bump `SAVE_VERSION`).
 
 **Decisions still open**
 
