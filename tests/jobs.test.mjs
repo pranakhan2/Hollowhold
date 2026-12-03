@@ -30,6 +30,35 @@ test('every path step is a legal move', () => {
   }
 });
 
+test('a search run inside another search goal test leaves the outer search intact', () => {
+  // search() reuses its tables between calls, one set per nesting level; the work search nests (safeDig)
+  const { W, home } = makeWorld(C, 'lake7');
+  const flood = (limit) => {
+    const cells = [];
+    C.search(W, home, (x, y, z) => {
+      cells.push(`${x},${y},${z}`);
+      return false;
+    }, null, limit);
+    return cells;
+  };
+  const plain = flood(30000);
+  let innerSearches = 0;
+  const nested = [];
+  C.search(W, home, (x, y, z) => {
+    nested.push(`${x},${y},${z}`);
+    // every few cells, flood a little from here, as the dig safety check does
+    if (nested.length % 50 === 0) {
+      C.search(W, [x, y, z], () => false, null, 300);
+      innerSearches++;
+    }
+    return false;
+  }, null, 30000);
+  assert.ok(innerSearches > 10);
+  assert.deepEqual(nested, plain, 'the outer flood visits the same cells in the same order');
+  assert.ok(plain.length > 4096, 'big enough that the tables had to grow');
+  assert.deepEqual(flood(30000), plain, 'and a later search starts clean');
+});
+
 /**
  * Runs the real crew loop (sim/crew.js) on a marked area, stepped at the game's frame time with seeded randomness.
  * Marking (and the strips per person) copies what the Dig and Flatten tools do in ui/tools.js.

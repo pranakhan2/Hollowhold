@@ -111,6 +111,161 @@ const STEP_UP_COST = 0.6;
 const STEP_DOWN_COST = 0.2;
 
 /**
+ * The bookkeeping for one search: for each cell it touched, the cheapest cost found so far, the cell it came from,
+ * and whether it is done; plus the open list as a binary heap. Kept in typed arrays and reused from one search to
+ * the next, because building Maps and Sets of thousands of cells per search was the biggest cost of the crew's
+ * thinking (and fed the garbage collector).
+ *
+ * Cells live in an open-addressing hash table rather than in arrays covering the whole world, which at size 192
+ * would take about 40 MB. A slot belongs to the current search only when its stamp matches `searchNumber`, so
+ * starting a new search clears nothing.
+ */
+class SearchTables {
+  constructor() {
+    this.searchNumber = 0;
+    this.allocateSlots(1 << 12);
+    this.heapCells = new Int32Array(1 << 12);
+    this.heapCosts = new Float64Array(1 << 12);
+    this.heapSize = 0;
+  }
+
+  allocateSlots(capacity) {
+    this.capacity = capacity;
+    this.hashShift = 32 - Math.log2(capacity);
+    this.keys = new Int32Array(capacity);
+    this.stamps = new Uint32Array(capacity);
+    this.costs = new Float64Array(capacity);
+    this.parents = new Int32Array(capacity);
+    this.done = new Uint8Array(capacity);
+    this.used = 0;
+  }
+
+  /** Forgets the previous search. */
+  begin() {
+    this.searchNumber++;
+    if (this.searchNumber === 0xffffffff) {
+      this.stamps.fill(0);
+      this.searchNumber = 1;
+    }
+    this.used = 0;
+    this.heapSize = 0;
+  }
+
+  /** The slot holding `cell`, or -1 if this search hasn't touched it. */
+  find(cell) {
+    const mask = this.capacity - 1;
+    for (let slot = Math.imul(cell, 0x9e3779b1) >>> this.hashShift; ; slot = (slot + 1) & mask) {
+      if (this.stamps[slot] !== this.searchNumber) return -1;
+      if (this.keys[slot] === cell) return slot;
+    }
+  }
+
+  /** The slot holding `cell`, adding it (no cost yet, not done) if this search hasn't touched it. */
+  slotFor(cell) {
+    const mask = this.capacity - 1;
+    let slot = Math.imul(cell, 0x9e3779b1) >>> this.hashShift;
+    while (this.stamps[slot] === this.searchNumber) {
+      if (this.keys[slot] === cell) return slot;
+      slot = (slot + 1) & mask;
+    }
+    // keep the table at most half full so probes stay short
+    if ((this.used + 1) * 2 > this.capacity) {
+      this.grow();
+      return this.slotFor(cell);
+    }
+    this.used++;
+    this.stamps[slot] = this.searchNumber;
+    this.keys[slot] = cell;
+    this.costs[slot] = Infinity;
+    this.parents[slot] = -1;
+    this.done[slot] = 0;
+    return slot;
+  }
+
+  /** Doubles the table, moving this search's cells across. */
+  grow() {
+    const old = { keys: this.keys, stamps: this.stamps, costs: this.costs, parents: this.parents, done: this.done };
+    const oldCapacity = this.capacity;
+    const searchNumber = this.searchNumber;
+    this.allocateSlots(oldCapacity * 2);
+    for (let oldSlot = 0; oldSlot < oldCapacity; oldSlot++) {
+      if (old.stamps[oldSlot] !== searchNumber) continue;
+      const slot = this.slotFor(old.keys[oldSlot]);
+      this.costs[slot] = old.costs[oldSlot];
+      this.parents[slot] = old.parents[oldSlot];
+      this.done[slot] = old.done[oldSlot];
+    }
+  }
+
+  /** Adds `cell` to the open list with estimated total cost `cost`. */
+  push(cell, cost) {
+    if (this.heapSize === this.heapCells.length) this.growHeap();
+    const cells = this.heapCells;
+    const costs = this.heapCosts;
+    let n = this.heapSize++;
+    cells[n] = cell;
+    costs[n] = cost;
+    while (n > 0) {
+      const parent = (n - 1) >> 1;
+      if (costs[parent] <= costs[n]) break;
+      swap(cells, costs, parent, n);
+      n = parent;
+    }
+  }
+
+  /** Removes and returns the open cell with the lowest estimated total cost. */
+  pop() {
+    const cells = this.heapCells;
+    const costs = this.heapCosts;
+    const top = cells[0];
+    const size = --this.heapSize;
+    if (size) {
+      cells[0] = cells[size];
+      costs[0] = costs[size];
+      let n = 0;
+      for (;;) {
+        const left = 2 * n + 1;
+        const right = left + 1;
+        let smallest = n;
+        if (left < size && costs[left] < costs[smallest]) smallest = left;
+        if (right < size && costs[right] < costs[smallest]) smallest = right;
+        if (smallest === n) break;
+        swap(cells, costs, smallest, n);
+        n = smallest;
+      }
+    }
+    return top;
+  }
+
+  growHeap() {
+    const cells = new Int32Array(this.heapCells.length * 2);
+    const costs = new Float64Array(this.heapCosts.length * 2);
+    cells.set(this.heapCells);
+    costs.set(this.heapCosts);
+    this.heapCells = cells;
+    this.heapCosts = costs;
+  }
+}
+
+/** Swaps heap entries a and b. */
+function swap(cells, costs, a, b) {
+  const cell = cells[a];
+  cells[a] = cells[b];
+  cells[b] = cell;
+  const cost = costs[a];
+  costs[a] = costs[b];
+  costs[b] = cost;
+}
+
+// One set of tables per level of nesting: a goal test may itself search (the work search checks dig safety with
+// searches of its own), so a search borrows the tables for its depth and hands them back when it ends.
+const tablePool = [];
+let searchDepth = 0;
+
+/** The three height changes tried for each horizontal move: level first, then up, then down. */
+const HEIGHT_STEPS = [0, 1, -1];
+
+/**
  * Finds the cheapest route from cell `start` ([x, y, z]) to the first cell where `isGoal(x, y, z)` returns
  * something truthy. With a `target` cell it is A* (searching toward the target first); with target null it is
  * Dijkstra, which finds the nearest goal in every direction. Gives up after expanding `limit` cells.
@@ -119,51 +274,21 @@ const STEP_DOWN_COST = 0.2;
  * returned there), or null if no goal is reachable.
  */
 function search(W, start, isGoal, target, limit = 90000) {
+  const tables = tablePool[searchDepth] || (tablePool[searchDepth] = new SearchTables());
+  searchDepth++;
+  try {
+    tables.begin();
+    return runSearch(W, tables, start, isGoal, target, limit);
+  } finally {
+    searchDepth--;
+  }
+}
+
+function runSearch(W, tables, start, isGoal, target, limit) {
   const N = W.N;
   const layerSize = N * N;
   const cellIndex = (x, y, z) => x + N * (z + N * y);
   const vox = W.vox;
-  const costTo = new Map();
-  const cameFrom = new Map();
-  const done = new Set();
-
-  // a binary min-heap of cells ordered by estimated total cost, as two parallel arrays
-  const heapCells = [];
-  const heapCosts = [];
-  function push(cell, cost) {
-    let n = heapCells.length;
-    heapCells.push(cell);
-    heapCosts.push(cost);
-    while (n > 0) {
-      const parent = (n - 1) >> 1;
-      if (heapCosts[parent] <= heapCosts[n]) break;
-      [heapCells[parent], heapCells[n]] = [heapCells[n], heapCells[parent]];
-      [heapCosts[parent], heapCosts[n]] = [heapCosts[n], heapCosts[parent]];
-      n = parent;
-    }
-  }
-  function pop() {
-    const top = heapCells[0];
-    const lastCell = heapCells.pop();
-    const lastCost = heapCosts.pop();
-    if (heapCells.length) {
-      heapCells[0] = lastCell;
-      heapCosts[0] = lastCost;
-      let n = 0;
-      for (;;) {
-        const left = 2 * n + 1;
-        const right = left + 1;
-        let smallest = n;
-        if (left < heapCells.length && heapCosts[left] < heapCosts[smallest]) smallest = left;
-        if (right < heapCells.length && heapCosts[right] < heapCosts[smallest]) smallest = right;
-        if (smallest === n) break;
-        [heapCells[smallest], heapCells[n]] = [heapCells[n], heapCells[smallest]];
-        [heapCosts[smallest], heapCosts[n]] = [heapCosts[n], heapCosts[smallest]];
-        n = smallest;
-      }
-    }
-    return top;
-  }
 
   // estimated remaining cost: octile distance across, plus a little for each level of height difference
   const estimate = target
@@ -181,28 +306,29 @@ function search(W, start, isGoal, target, limit = 90000) {
   }
 
   const startCell = cellIndex(start[0], start[1], start[2]);
-  costTo.set(startCell, 0);
-  push(startCell, estimate(start[0], start[1], start[2]));
+  tables.costs[tables.slotFor(startCell)] = 0;
+  tables.push(startCell, estimate(start[0], start[1], start[2]));
   let expanded = 0;
 
-  while (heapCells.length && expanded++ < limit) {
-    const cell = pop();
-    if (done.has(cell)) continue;
-    done.add(cell);
+  while (tables.heapSize && expanded++ < limit) {
+    const cell = tables.pop();
+    const slot = tables.find(cell);
+    if (tables.done[slot]) continue;
+    tables.done[slot] = 1;
+    const costHere = tables.costs[slot];
     const [x, y, z] = cellPosition(cell);
 
     const result = isGoal(x, y, z);
     if (result) {
       const path = [];
-      for (let step = cell; step !== startCell; step = cameFrom.get(step)) path.push(cellPosition(step));
+      for (let step = cell; step !== startCell; step = tables.parents[tables.find(step)]) path.push(cellPosition(step));
       return { path: path.reverse(), end: [x, y, z], res: result };
     }
 
-    const costHere = costTo.get(cell);
     for (const [dx, dz, stepCost] of D8) {
       const nx = x + dx;
       const nz = z + dz;
-      for (const dy of [0, 1, -1]) {
+      for (const dy of HEIGHT_STEPS) {
         const ny = y + dy;
         const swimming = !standable(W, nx, ny, nz);
         if (swimming && !swimmable(W, nx, ny, nz)) continue;
@@ -214,13 +340,14 @@ function search(W, start, isGoal, target, limit = 90000) {
         if (dy === -1 && OP[vox[cellIndex(nx, y, nz)]]) continue;
 
         const next = cellIndex(nx, ny, nz);
-        if (done.has(next)) continue;
+        const nextSlot = tables.slotFor(next);
+        if (tables.done[nextSlot]) continue;
         const climbCost = dy > 0 ? STEP_UP_COST : dy < 0 ? STEP_DOWN_COST : 0;
         const costThere = costHere + (swimming ? stepCost * SWIM_COST : stepCost) + climbCost;
-        if (!(costTo.get(next) <= costThere)) {
-          costTo.set(next, costThere);
-          cameFrom.set(next, cell);
-          push(next, costThere + estimate(nx, ny, nz));
+        if (costThere < tables.costs[nextSlot]) {
+          tables.costs[nextSlot] = costThere;
+          tables.parents[nextSlot] = cell;
+          tables.push(next, costThere + estimate(nx, ny, nz));
         }
       }
     }
