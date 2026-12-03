@@ -28,12 +28,13 @@ function build(reset){
 // a saved world (sim/save.js data, already unpacked): the World sheet shows the seed and sliders it was made with
 function loadWorld(d){
   busy('Loading your colony…');
-  return new Promise(ok=>setTimeout(()=>{
+  // errors are passed on (not thrown inside the timer), so a bad save falls back to a new world instead of hanging
+  return new Promise((ok,no)=>setTimeout(()=>{try{
     const t0=performance.now(),{W:w,people}=restore(d),m=w.meta=d.meta||{};
     if(m.seed)$('seed').value=m.seed;if(m.size)$('size').value=m.size;
     for(const id of SLIDERS)if(m.sliders&&m.sliders[id]!==undefined){$(id).value=m.sliders[id];$('v-'+id).textContent=m.sliders[id]}
     begin(w,people,m.view||'reset',t0);ok();
-  },30));
+  }catch(e){$('busy').style.display='none';no(e)}},30));
 }
 // view: 'reset' for the default camera, a saved {cam, cut}, or null to keep the camera where it is
 function begin(w,people,view,t0){
