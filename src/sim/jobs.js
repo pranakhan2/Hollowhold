@@ -233,6 +233,22 @@ function isBad(W, block) {
   return judgedAt !== undefined && (W.now || 0) - judgedAt < UNSAFE_RECHECK_MS;
 }
 
+/**
+ * Whether any block within reach of someone standing in cell (x, y, z) could be marked for digging: a quick test
+ * on W.desTop (the highest mark in each column) that lets the work search skip the 26-block check almost
+ * everywhere, since most of what a search floods is nowhere near a dig.
+ */
+function marksNearby(W, x, y, z) {
+  const N = W.N;
+  const lowestReachable = y - 1;
+  for (let columnZ = Math.max(0, z - 1); columnZ <= Math.min(N - 1, z + 1); columnZ++) {
+    for (let columnX = Math.max(0, x - 1); columnX <= Math.min(N - 1, x + 1); columnX++) {
+      if (W.desTop[columnX + N * columnZ] >= lowestReachable) return true;
+    }
+  }
+  return false;
+}
+
 /** At most this many expensive safety checks per search for work, so one search can't stall a frame. */
 const SAFETY_CHECKS_PER_SEARCH = 16;
 
@@ -251,14 +267,8 @@ function workGoal(W, me, occupied, preferBlock) {
   const unsafe = W.bad || (W.bad = new Map());
   let safetyChecks = 0;
 
-  return (x, y, z) => {
-    // nobody works from the water
-    if (swimmable(W, x, y, z)) return null;
-    // nor stands on a block someone else is about to dig
-    const floor = x + N * (z + N * (y - 1));
-    const floorClaim = W.claim.get(floor);
-    if (floorClaim !== undefined && floorClaim !== me) return null;
-
+  /** A block person `me` could dig standing in cell (x, y, z), as a job, or null. */
+  function digJobFrom(x, y, z) {
     for (const [dx, dy, dz] of REACH) {
       const blockX = x + dx;
       const blockY = y + dy;
@@ -280,6 +290,21 @@ function workGoal(W, me, occupied, preferBlock) {
         }
       }
       return { type: 'mine', i: block, b: [blockX, blockY, blockZ] };
+    }
+    return null;
+  }
+
+  return (x, y, z) => {
+    // nobody works from the water
+    if (swimmable(W, x, y, z)) return null;
+    // nor stands on a block someone else is about to dig
+    const floor = x + N * (z + N * (y - 1));
+    const floorClaim = W.claim.get(floor);
+    if (floorClaim !== undefined && floorClaim !== me) return null;
+
+    if (marksNearby(W, x, y, z)) {
+      const job = digJobFrom(x, y, z);
+      if (job) return job;
     }
 
     if (!preferBlock) {
