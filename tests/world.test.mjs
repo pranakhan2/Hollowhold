@@ -79,3 +79,16 @@ test('water surfaces mark which sides touch the shore, for the foam', () => {
   assert.equal(mask.get('9,7'), 1 | 16 | 64, '+x side and its two corners touch land');
   assert.equal(mask.get('5,5'), 2 | 8 | 32 | 64 | 128, 'the -x-z corner tile touches land on two sides');
 });
+
+test('water surfaces say how open the water is, so foam stays thin on narrow rivers', () => {
+  // a one-wide river along x=4 and a 7x7 lake, in flat stone
+  const N = 24, vox = new Uint8Array(N * N * C.H), K = (x, y, z) => x + N * (z + N * y);
+  for (let i = 0; i < N * N; i++) for (let y = 0; y <= 10; y++) vox[i + N * N * y] = y ? C.STONE : C.BEDROCK;
+  for (let z = 2; z < 22; z++) vox[K(4, 10, z)] = C.WATER;
+  for (let z = 10; z < 17; z++) for (let x = 12; x < 19; x++) vox[K(x, 10, z)] = C.WATER;
+  const m = C.mesh({ vox, N, hm: new Int16Array(N * N).fill(10), maxY: 14 }, C.H - 1, 0, 0, N, N).Wt, open = new Map();
+  for (let v = 0; v < m.nv; v += 4) if (m.n[v * 4 + 1] > 0) open.set(`${Math.min(m.p[v * 3], m.p[v * 3 + 3], m.p[v * 3 + 6])},${Math.min(m.p[v * 3 + 2], m.p[v * 3 + 5], m.p[v * 3 + 8])}`, m.n[v * 4 + 3]);
+  assert.equal(open.get('4,12'), 20, 'a one-wide river: 5 of 25');
+  assert.equal(open.get('15,13'), 100, 'the middle of the lake: all water');
+  assert.equal(open.get('12,13'), 60, 'a straight lake shore: 15 of 25');
+});

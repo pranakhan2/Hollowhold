@@ -51,7 +51,8 @@ int mk=int(vAo*255.+.5);vec2 f=fract(vW.xz);float d=9.;
 if((mk&1)!=0)d=min(d,1.-f.x);if((mk&2)!=0)d=min(d,f.x);if((mk&4)!=0)d=min(d,1.-f.y);if((mk&8)!=0)d=min(d,f.y);
 if((mk&16)!=0)d=min(d,length(1.-f));if((mk&32)!=0)d=min(d,length(vec2(f.x,1.-f.y)));
 if((mk&64)!=0)d=min(d,length(vec2(1.-f.x,f.y)));if((mk&128)!=0)d=min(d,length(f));
-float br=nz(vec3(vW.x*3.1,vW.z*3.1,uT*.4)),w=.2+br*.25+.06*sin(uT*1.4+vW.x*.7+vW.z*.5);
+// narrow water (little open water around: a one- or two-wide river) gets a thinner band
+float op=vLeaf*1.27,br=nz(vec3(vW.x*3.1,vW.z*3.1,uT*.4)),w=(.2+br*.25+.06*sin(uT*1.4+vW.x*.7+vW.z*.5))*mix(.35,1.,smoothstep(.2,.6,op));
 float foam=up*(1.-smoothstep(w-.1,w,d))*smoothstep(-.2,.05,nz(vec3(vW.xz*5.3,uT*.6)+7.));
 c=mix(cw,vec3(.93,.96,.97)*(amb*.55+sun*.5+.15),foam*.85);alpha=mix(uAlpha,.96,foam);}
 else c=al*(amb*.8+vec3(1.,.95,.84)*sun*.72)*(.42+.58*vAo);

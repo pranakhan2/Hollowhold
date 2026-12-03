@@ -112,7 +112,8 @@ prepared meals) are placeholders.
 - Water surface: ripples tilt the normal with two drifting noise layers (faded with distance), so the sheen and
   sun highlight glint. Shore foam: water has no AO, so on water top faces the colour's alpha byte is a mask of which
   sides and corners touch non-water at the same level (`shoreMask` in `world/mesh.js`); the shader draws a lapping
-  band at that distance.
+  band at that distance. The normal's 4th byte on water tops is how open the water is (`openness`, share of water in
+  the 5x5 around), and the band narrows on one- and two-wide rivers.
 - Sky (`render/sky.js`): a full-screen pass drawn first, with a gradient, a sun disc and glow, and noise clouds. The `sky`
   object (from `config/view.json` `sky`) is the one source of sun direction and fog colour for everything drawn.
 - The normal attribute's 4th byte flags "leaf" geometry, which the shader cuts out with a 16 px texture using
