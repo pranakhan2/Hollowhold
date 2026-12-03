@@ -13,6 +13,10 @@ when a trade-off exists.
 - `npm run serve`, then open http://localhost:8000. No build step, no dependencies. WebGL2 is required.
   Opening `index.html` from disk (`file://`) no longer works: browsers won't load ES modules from it.
 - `npm test` runs the Node test suite (about 40 s, Node 22 or later). It must pass before every commit.
+- `npm run smoke` is the browser smoke test (`scripts/smoke.mjs`): it serves the repo, opens the game in headless
+  Chrome at 390x844 with a fresh profile, and fails on any console error, uncaught exception or blank canvas. It
+  saves `test-results/smoke.png` (ignored by git). About 20 s. Run it after any change to rendering or startup,
+  since `npm test` can't see those. No dependencies: it talks to Chrome over the DevTools protocol.
 - Every push runs the tests on GitHub Actions. Pushes to `main` also publish the game to GitHub Pages.
 - It installs as an app (PWA): `manifest.webmanifest`, `icons/`, and `sw.js`. The service worker fetches from the
   network first and only falls back to its cache offline, so new versions need no cache bump. A new top-level
@@ -164,7 +168,7 @@ prepared meals) are placeholders.
   cut level redraws more terrain.
 - With water level 25, below the terrain base of 30, only about 4% of a map is water. 28 to 30 gives more lakes.
 - Only the engine core, including the crew loop, has automated tests. The game shell (UI, input, rendering) is
-  checked by hand in a browser.
+  covered only by the smoke test (does it start without errors) and otherwise checked by hand in a browser.
 
 ## Conventions
 
@@ -178,7 +182,8 @@ prepared meals) are placeholders.
 ## Roadmap
 
 1. ~~Split into modules~~ (done 2026-12-02; tuning values moved to `config/`; crew loop moved to `sim/crew.js`,
-   which the jobs tests now run directly). Still open: browser tests that drive the game through `__lab`.
+   which the jobs tests now run directly). Browser smoke test: done (`npm run smoke`). Still open: browser tests that
+   drive the game through `__lab` (give orders, check the crew does them).
 2. **Stockpile filters** by category (wood only, food only...), built on `isA`.
 3. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
    inward, with the same safety check as digging) and whether rooms need two-block headroom.
