@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       # Publish only what the game loads, not the tests or docs.
-      - run: mkdir _site && cp -R index.html src config _site/ && rm _site/config/README.md
+      - run: mkdir _site && cp -R index.html manifest.webmanifest sw.js icons src config _site/ && rm _site/config/README.md
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

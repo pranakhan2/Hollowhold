@@ -14,6 +14,9 @@ when a trade-off exists.
   Opening `index.html` from disk (`file://`) no longer works: browsers won't load ES modules from it.
 - `npm test` runs the Node test suite (about 40 s, Node 22 or later). It must pass before every commit.
 - Every push runs the tests on GitHub Actions. Pushes to `main` also publish the game to GitHub Pages.
+- It installs as an app (PWA): `manifest.webmanifest`, `icons/`, and `sw.js`. The service worker fetches from the
+  network first and only falls back to its cache offline, so new versions need no cache bump. A new top-level
+  file the game loads must be added to the `cp` in `.github/workflows/ci.yml` (`tests/pwa.test.mjs` checks this).
 
 ## Code layout
 
