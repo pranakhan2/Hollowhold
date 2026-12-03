@@ -2,7 +2,7 @@
 // busy crew at 4x doesn't turn into noise. Ambience follows the view: wind on high ground, birds near forest, drips
 // when the cut level is underground. Settings are in config/audio.json; the player's volumes are kept on the device.
 import{CFG}from'../config.js';
-import{events}from'../game/events.js';
+import{events}from'../sim/events.js';
 import{W,cut}from'../game/state.js';
 import{cam,camDir,eyeOf}from'../render/camera.js';
 import{COAL,GOLD,IRON,STONE}from'../world/blocks.js';

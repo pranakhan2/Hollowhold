@@ -1,4 +1,4 @@
-// Headless simulations of the crew. These are the scenarios that caught real bugs during development:
+// Headless simulations of the crew, running the game's own crew loop. These are the scenarios that caught real bugs during development:
 // a digger trapping himself, two safe digs racing into an unsafe pair, pinnacles blocking the work below them,
 // and idle people standing on the last block.
 import { test } from 'node:test';
@@ -25,12 +25,11 @@ test('every path step is a legal move', () => {
   }
 });
 
-// Four workers with claims, sectors, the dig safety re-check and step-aside, as in the game loop.
+// The real crew loop (sim/crew.js) on a marked area, stepped at the game's frame time with seeded randomness.
+// Marking (and the strips per person) copies what the Dig and Flatten tools do in ui/tools.js.
 function crewSim(seed, mode, w, d, depth) {
   const { W, home: s } = makeWorld(C, seed);
   const N = W.N, NN = N * N, K = (x, y, z) => x + N * (z + N * y);
-  const spots = []; C.search(W, s, (x, y, z) => { spots.push([x, y, z]); return spots.length >= 40; }, null, 3000);
-  const crew = [0, 1, 2, 3].map(i => ({ id: i, c: spots[i * 9].slice(), busy: 0, job: null, wait: 0 }));
   const x0 = s[0] + 2, z0 = s[2] + 2, x1 = x0 + w - 1, z1 = z0 + d - 1;
   if (mode === 'flatten') {
     let lo = 1e9; for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) lo = Math.min(lo, W.hm[x + N * z]);
@@ -46,38 +45,16 @@ function crewSim(seed, mode, w, d, depth) {
   const parts = Math.min(4, Math.max(1, Math.floor(w * d / 20)));
   for (const i of W.desSet) { const x = (i % NN) % N; W.part.set(i, 8 + Math.min(parts - 1, Math.floor((x - x0) * parts / w))); }
   const total = W.desSet.size, per = [0, 0, 0, 0];
-  let t = 0, idle = 0, lastFlood = -99;
-  while (W.desSet.size && t < 4000) {
-    t += .5; W.now = t * 1000; let any = false;
-    if (t - lastFlood >= 3) { lastFlood = t; C.floodReach(W, crew.map(m => m.c)); }
-    for (const m of crew) {
-      if (m.busy > t) { any = true; continue; }
-      if (m.job) {
-        const j = m.job; m.job = null;
-        const o = crew.find(o => o !== m && K(...o.c) === j.i + NN);
-        if (o) {
-          m.wait += .5;
-          if (!o.job) for (const [dx, dz] of C.D8) { const q = [o.c[0] + dx, o.c[1], o.c[2] + dz]; if (C.standable(W, ...q) && !W.des[K(q[0], q[1] - 1, q[2])]) { o.c = q; break; } }
-          if (m.wait < 3) { m.job = j; m.busy = t + .5; any = true; continue; }
-          m.wait = 0; W.claim.delete(j.i); m.busy = t + 1; any = true; continue;
-        }
-        m.wait = 0;
-        if (W.des[j.i]) { if (C.safeDig(W, m.c, j.b)) { C.dig(W, ...j.b); per[m.id]++; } else (W.bad || (W.bad = new Map())).set(j.i, W.now); }
-        W.claim.delete(j.i);
-      }
-      const occ = new Set(crew.filter(o => o !== m).map(o => K(...o.c)));
-      const mine = p => { const o = W.owner.get(p); return o === undefined || o === m.id; };
-      let r = C.search(W, m.c, C.workGoal(W, m.id, occ, i => { const p = W.part.get(i); return p === undefined || mine(p); }), null, 30000);
-      if (!r) { for (const [p, o] of [...W.owner]) if (o === m.id) W.owner.delete(p); r = C.search(W, m.c, C.workGoal(W, m.id, occ, null)); }
-      if (r && r.res.type === 'mine') {
-        W.claim.set(r.res.i, m.id); const p = W.part.get(r.res.i); if (p !== undefined && !W.owner.has(p)) W.owner.set(p, m.id);
-        m.job = r.res; m.c = r.end; m.busy = t + r.path.length / 2.6 + 1.5; any = true;
-      }
-    }
-    if (!any) { if (++idle > 40) break; } else idle = 0;
+  const crew = C.createCrew(W, { rand: C.mulberry(1), dug: (b, c) => per[c.id]++ });
+  const dt = .05;
+  let t = 0, left = total, changed = 0;
+  while (W.desSet.size && t < 3000) {
+    t += dt; crew.update(dt, t * 1000);
+    if (W.desSet.size !== left) { left = W.desSet.size; changed = t; }
+    else if (t - changed > 60) break; // a game minute without progress: what's left is being kept as steps
   }
-  const back = crew.every(m => C.search(W, m.c, (x, y, z) => x === s[0] && y === s[1] && z === s[2], s));
-  return { total, dug: total - W.desSet.size, per, back };
+  const back = crew.cits.every(m => C.search(W, m.c, (x, y, z) => x === s[0] && y === s[1] && z === s[2], s));
+  return { total, dug: total - W.desSet.size, per, back, t };
 }
 
 for (const [seed, mode, w, d, depth, min] of [
@@ -85,7 +62,7 @@ for (const [seed, mode, w, d, depth, min] of [
   ['abc', 'dig', 8, 6, 5, .95], ['q9', 'dig', 10, 10, 4, .95]]) {
   test(`crew ${mode} ${w}x${d} on "${seed}": nearly all dug, nobody stranded, work shared`, () => {
     const r = crewSim(seed, mode, w, d, depth);
-    assert.ok(r.dug / r.total >= min, `dug ${r.dug}/${r.total}`);
+    assert.ok(r.dug / r.total >= min, `dug ${r.dug}/${r.total} in ${r.t.toFixed(0)} s`);
     assert.ok(r.back, 'every worker can still walk home');
     assert.ok(Math.min(...r.per) >= r.dug / 4 * .6, `even split: ${r.per.join('/')}`);
   });

@@ -26,15 +26,18 @@ Modules use minified-style dense lines, as the prototype did; keep that style wh
 - **Engine core, no DOM or WebGL** (the tests import these directly through `tests/core.mjs`):
   `util/math.js`, `world/noise.js`, `world/blocks.js` (ids, colours, dig times and drops), `world/gen.js`,
   `world/mesh.js`, `sim/path.js` (standable cells, A*), `sim/items.js` (catalogue, stockpile tiles),
-  `sim/jobs.js` (designations, `dig`, `safeDig`, `topFirst`, goal tests), `models.js` (low-poly builders).
-- **Game shell:** `game/state.js` (shared state), `game/crew.js` (spawning, `think`, `step`, `update`),
+  `sim/jobs.js` (designations, `dig`, `safeDig`, `topFirst`, goal tests), `sim/crew.js` (the crew's behaviour:
+  `createCrew(W, hooks)` spawns people and returns `update`, `think`, `step`...), `sim/events.js` (event queue),
+  `models.js` (low-poly builders).
+- **Game shell:** `game/state.js` (shared state), `game/crew.js` (wraps `sim/crew.js` with 3D models, redraws and
+  the status pill),
   `game/world.js` (`build`, cut level), `render/` (WebGL setup, shaders, camera, chunks, overlays, picking,
   the frame loop) and `ui/` (status pill, card, sheets, tools, input, control wiring).
 - **Shared state:** `W`, `cut`, `sel`, `follow`, `cits`, `tool`, `drag`, `speed`, `depth`, `msg` live in
   `game/state.js`. Other modules import and read them directly (ES live bindings), but must change them
   through `set.<name>(value)`, because imported bindings are read-only. Module-private state (camera, chunks,
   open sheet) is changed only inside its own module.
-- **Sound:** the crew code calls `emit(type, x, y, z, kind)` (`game/events.js`); `audio/audio.js` drains that queue
+- **Sound:** the crew code calls `emit(type, x, y, z, kind)` (`sim/events.js`); `audio/audio.js` drains that queue
   each frame and synthesises every sound with Web Audio, so there are no audio files. To add a sound, emit a new
   event, add a recipe in `RECIPES` and an entry in `config/audio.json` (`tests/audio.test.mjs` checks they match).
   Sound starts on the first tap (browsers require it) and pauses when the page is hidden.
@@ -129,8 +132,8 @@ prepared meals) are placeholders.
 - Size 192 takes about twice as long to generate as 128 (around 1 s in Node on a Mac, more on a phone), and moving the
   cut level redraws more terrain.
 - With water level 25, below the terrain base of 30, only about 4% of a map is water. 28 to 30 gives more lakes.
-- Only the engine core has automated tests. The game shell (UI, input, rendering, the crew loop in
-  `game/crew.js`) is checked by hand in a browser; `tests/jobs.test.mjs` re-implements the crew loop to test it.
+- Only the engine core, including the crew loop, has automated tests. The game shell (UI, input, rendering) is
+  checked by hand in a browser.
 
 ## Conventions
 
@@ -143,9 +146,8 @@ prepared meals) are placeholders.
 
 ## Roadmap
 
-1. ~~Split into modules~~ (done 2026-12-02; tuning values moved to `config/`). Follow-up: move the crew's
-   decision logic (`think`, `step`, claims) from `game/crew.js` into a DOM-free `sim/crew.js`, so the jobs tests
-   can drive the real loop instead of a copy of it, and add browser tests that drive the game through `__lab`.
+1. ~~Split into modules~~ (done 2026-12-02; tuning values moved to `config/`; crew loop moved to `sim/crew.js`,
+   which the jobs tests now run directly). Still open: browser tests that drive the game through `__lab`.
 2. **Hunger:** a need meter per citizen; eat the nearest edible item; slow down when starving. Uses `nutrition`.
 3. **Stockpile filters** by category (wood only, food only...), built on `isA`.
 4. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls

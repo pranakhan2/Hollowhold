@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CFG } from '../src/config.js';
-import { struck } from '../src/game/events.js';
+import { struck } from '../src/sim/events.js';
 import { placeSound } from '../src/audio/space.js';
 
 test('every event the crew emits has sound settings, and every setting has an event', () => {
-  const src = readFileSync(new URL('../src/game/crew.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../src/sim/crew.js', import.meta.url), 'utf8');
   const emitted = new Set([...src.matchAll(/emit\('(\w+)'/g)].map(m => m[1]));
   assert.deepEqual([...emitted].sort(), Object.keys(CFG.audio.effects).sort());
   for (const [k, e] of Object.entries(CFG.audio.effects)) {

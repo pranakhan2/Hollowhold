@@ -6,9 +6,11 @@ import * as path from '../src/sim/path.js';
 import * as items from '../src/sim/items.js';
 import * as jobs from '../src/sim/jobs.js';
 import * as models from '../src/models.js';
+import * as crew from '../src/sim/crew.js';
+import * as math from '../src/util/math.js';
 
 export function loadCore() {
-  return { ...blocks, ...gen, ...mesh, ...path, ...items, ...jobs, ...models };
+  return { ...math, ...blocks, ...gen, ...mesh, ...path, ...items, ...jobs, ...models, ...crew };
 }
 
 // A fresh world with its job state, plus the spawn cell the game would use for the crew.
