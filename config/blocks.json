@@ -10,5 +10,7 @@
   "grass":  { "digTime": 0.9 },
   "clay":   { "digTime": 0.9 },
   "brick":  { "digTime": 2.0, "drop": "stone" },
-  "wood":   { "digTime": 1.2, "drop": "logs" }
+  "wood":   { "digTime": 1.2, "drop": "logs" },
+  "door":   { "digTime": 1.0 },
+  "window": { "digTime": 1.0 }
 }

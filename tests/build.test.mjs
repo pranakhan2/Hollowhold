@@ -267,3 +267,68 @@ test('the crew builds a staircase of steps against a cliff, and people can then 
   assert.equal(W.build.size, 0, `all four steps built in ${time.toFixed(0)} s`);
   assert.ok(C.search(W, crew.cits[0].c, isPlateau, plateau), 'the top of the cliff can be reached by the stairs');
 });
+
+/** A 7x7 ring of stone wall two high (x and z from 5 to 11) on a flat world, with a one-cell gap at (8, 11..12, 5). */
+function walledYard() {
+  const W = flatWorld(32);
+  const N = W.N;
+  for (let k = 5; k <= 11; k++) {
+    for (const y of [11, 12]) {
+      for (const [x, z] of [[k, 5], [k, 11], [5, k], [11, k]]) if (!(x === 8 && z === 5)) W.vox[x + N * (z + N * y)] = C.STONE;
+    }
+  }
+  return W;
+}
+
+test('a door can be walked through and lets light pass; a window can be neither walked through nor stood on', () => {
+  const W = walledYard();
+  const N = W.N;
+  C.skyTable(W);
+  const inside = [8, 11, 8];
+  const outside = [8, 11, 2];
+  const isInside = (x, y, z) => x === inside[0] && y === inside[1] && z === inside[2];
+  assert.ok(C.place(W, 8, 11, 5, C.DOOR), 'a door in the gap');
+  assert.ok(W.decor.has(8 + N * (5 + N * 11)));
+  assert.ok(C.search(W, outside, isInside, inside), 'in through the door');
+  const kept = W.skyT.slice();
+  C.skyTable(W);
+  assert.deepEqual(kept, W.skyT, 'a door is not solid for the sky light');
+  const meshed = C.mesh(W, C.H - 1, 0, 0, N, N);
+  assert.ok(meshed.faces > 0);
+  // the door is drawn as a model: the mesher makes the gap's faces, not a cube in it
+  C.dig(W, 8, 11, 5);
+  assert.ok(!W.decor.has(8 + N * (5 + N * 11)), 'digging removes it');
+  assert.equal(C.mesh(W, C.H - 1, 0, 0, N, N).faces, meshed.faces, 'the same faces with the door or without');
+  assert.ok(C.place(W, 8, 11, 5, C.WINDOW));
+  assert.equal(C.search(W, outside, isInside, inside), null, 'no way in through a window');
+  assert.ok(!C.standable(W, 8, 12, 5), 'nobody stands on a window');
+  assert.ok(!C.buildable(W, 8, 12, 5, C.DOOR), 'a door needs a floor, and a window is not one');
+});
+
+test('the crew fits a door into the gap of a walled yard, without material, and the yard stays reachable', () => {
+  const W = walledYard();
+  const N = W.N;
+  C.label(W);
+  const crew = C.createCrew(W, { rand: C.mulberry(6) });
+  C.markBuild(W, 8 + N * (5 + N * 11), 'door');
+  C.markBuild(W, 8 + N * (5 + N * 12), 'stone'); // and a lintel over it, with no stone anywhere: it waits
+  let time = 0;
+  while (W.vox[8 + N * (5 + N * 11)] !== C.DOOR && time < 120) {
+    time += 0.05;
+    crew.update(0.05, time * 1000);
+  }
+  assert.equal(W.vox[8 + N * (5 + N * 11)], C.DOOR, `fitted in ${time.toFixed(0)} s`);
+  assert.equal(W.items.length, 0, 'nothing used up, nothing made');
+  const inside = [8, 11, 8];
+  const isInside = (x, y, z) => x === inside[0] && y === inside[1] && z === inside[2];
+  assert.ok(crew.cits.every((person) => C.search(W, person.c, isInside, inside)), 'everyone can get into the yard');
+});
+
+test('a window that would shut someone in is not fitted', () => {
+  const W = walledYard();
+  const N = W.N;
+  const gap = [8, 11, 5];
+  const someoneInside = new Set([8 + N * (8 + N * 11)]);
+  assert.ok(!C.safeBuild(W, [8, 11, 4], gap, C.WINDOW, someoneInside), 'it would close the only way out');
+  assert.ok(C.safeBuild(W, [8, 11, 4], gap, C.DOOR, someoneInside), 'a door is fine: it can be walked through');
+});

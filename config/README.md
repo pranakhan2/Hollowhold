@@ -14,7 +14,8 @@ Each file here is plain JSON (no comments allowed). Change a number, reload the 
 
 One entry per diggable block: `stone`, `coal`, `iron`, `gold`, `snow`, `sand`, `gravel`, `dirt`, `grass`, `clay`,
 and the two the crew builds, `brick` (stone bricks) and `wood` (wooden planks). Built blocks give back what they
-were built from every time, so taking a wall down loses nothing.
+were built from every time, so taking a wall down loses nothing. `door` and `window` are decorations: they cost
+nothing to fit, so they drop nothing.
 
 - `digTime`: seconds a person spends digging it.
 - `drop`: the item it leaves behind, by its id in `items.json`. Leave it out for no drop.

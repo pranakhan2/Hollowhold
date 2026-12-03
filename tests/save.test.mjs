@@ -141,3 +141,23 @@ test('build marks and built blocks are saved; a save from before building (forma
   assert.equal(fromOld.build.size, 0);
   assert.deepEqual(savedState(fromOld).vox, savedState(W).vox);
 });
+
+test('doors, windows and closed shutters survive a save', () => {
+  const { W, crew, home } = busyColony();
+  const N = W.N;
+  const spots = [];
+  for (let dz = -8; dz <= 8 && spots.length < 2; dz++) {
+    const x = home[0] - 7;
+    const z = home[2] + dz;
+    const y = W.hm[x + N * z] + 1;
+    if (C.buildable(W, x, y, z, C.DOOR) && !W.slots.has(x + N * (z + N * y))) spots.push([x, y, z]);
+  }
+  assert.equal(spots.length, 2);
+  C.place(W, ...spots[0], C.DOOR);
+  C.place(W, ...spots[1], C.WINDOW);
+  const windowCell = spots[1][0] + N * (spots[1][2] + N * spots[1][1]);
+  W.shut.add(windowCell);
+  const { W: loaded } = S.restore(structuredClone(S.snapshot(W, crew.cits)));
+  assert.deepEqual([...loaded.decor].sort(), [...W.decor].sort(), 'doors and windows found again');
+  assert.ok(loaded.shut.has(windowCell), 'the shutters stay closed');
+});

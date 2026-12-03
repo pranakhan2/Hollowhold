@@ -3,7 +3,7 @@
 // People occupy one cell (headroom is one block). They can stand on top of any solid block, swim on the top layer
 // of water, step up or down at most one block, and move diagonally only on the level, without cutting corners.
 import { CFG } from '../config.js';
-import { AIR, H, OP, WATER } from '../world/blocks.js';
+import { AIR, H, OP, PASS, WATER } from '../world/blocks.js';
 
 /**
  * Labels the map's dry, tree-free columns into connected regions, where neighbours differ in surface height by at
@@ -62,12 +62,15 @@ function treeAt(W, x, z) {
   return treeNumber ? W.trees[treeNumber - 1] : null;
 }
 
-/** Whether someone can stand in cell (x, y, z): it is air, the block below is solid, and no tree stands there. */
+/**
+ * Whether someone can stand in cell (x, y, z): it is air (or a door), the block below is solid, and no tree stands
+ * there.
+ */
 function standable(W, x, y, z) {
   const N = W.N;
   if (x < 0 || z < 0 || x >= N || z >= N || y < 1 || y >= H) return false;
   const cell = x + N * (z + N * y);
-  if (W.vox[cell] !== AIR || !OP[W.vox[cell - N * N]]) return false;
+  if (!PASS[W.vox[cell]] || !OP[W.vox[cell - N * N]]) return false;
   const tree = treeAt(W, x, z);
   return !(tree && tree.y === y);
 }
@@ -111,7 +114,7 @@ const STEP_UP_COST = 0.6;
 const STEP_DOWN_COST = 0.2;
 
 /**
- * The bookkeeping for one search: for each cell it touched, the cheapest cost found so far, the cell it came from,
+o * The bookkeeping for one search: for each cell it touched, the cheapest cost found so far, the cell it came from,
  * and whether it is done; plus the open list as a binary heap. Kept in typed arrays and reused from one search to
  * the next, because building Maps and Sets of thousands of cells per search was the biggest cost of the crew's
  * thinking (and fed the garbage collector).
@@ -311,7 +314,7 @@ function cellKind(W, column, y, treeHeight) {
   if (y < 1 || y >= H) return BLOCKED;
   const layerSize = W.N * W.N;
   const cell = column + layerSize * y;
-  if (W.vox[cell] !== AIR) return BLOCKED;
+  if (!PASS[W.vox[cell]]) return BLOCKED;
   const below = W.vox[cell - layerSize];
   if (OP[below]) return treeHeight === y ? BLOCKED : STAND;
   return swimmingAllowed && below === WATER ? SWIM : BLOCKED;

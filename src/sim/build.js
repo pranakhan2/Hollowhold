@@ -5,11 +5,22 @@
 // from (stone makes stone bricks, logs make wooden planks; see BUILDS in items.js) and the id of the person who
 // took the job, or null. A block needs support: a solid block below it, or beside it on one of its four sides, so
 // walls rise from the ground and steps or ledges can be built out from a cliff or wall (blocks don't fall).
+//
+// Doors and windows are decorations: marked the same way (type 'door' or 'window'), but fitted without material.
+// They are blocks too (DOOR, WINDOW), not solid and see-through; doors can be walked through, windows can't. A
+// door stands on a floor; a window, like a block, needs support below or beside it. W.decor holds every cell with
+// a door or window, and W.shut the windows whose shutters are closed.
 import { BUILDS, placeAt } from './items.js';
 import { isBad, localCells, reachable } from './jobs.js';
 import { GIVE_UP, GRAB, REACH, search, swimmable, treeAt } from './path.js';
-import { AIR, H, OP } from '../world/blocks.js';
+import { AIR, DOOR, H, OP, WINDOW } from '../world/blocks.js';
 import { skyPlaced } from '../world/light.js';
+
+/** The decorations, by mark type: the block each one fits. */
+const DECORATIONS = { door: DOOR, window: WINDOW };
+
+/** The block a mark of `type` becomes: an item's block for stone and logs, or a decoration's. */
+const blockFor = (type) => BUILDS[type] ?? DECORATIONS[type];
 
 /** At most this many safety checks per search for a cell to build, so one search can't stall a frame. */
 const SAFETY_CHECKS_PER_SEARCH = 16;
@@ -30,14 +41,14 @@ function unmarkBuild(W, cell) {
 }
 
 /**
- * Whether a block could go into cell (x, y, z) now: it is air (not water), it has support, and it holds no tree,
- * berry bush or stockpile tile. Loose items there are lifted onto the new block.
+ * Whether block `blockId` could go into cell (x, y, z) now: it is air (not water), it has support (a door needs a
+ * floor), and it holds no tree, berry bush or stockpile tile. Loose items there are moved out of the way.
  */
-function buildable(W, x, y, z) {
+function buildable(W, x, y, z, blockId) {
   const N = W.N;
   if (x < 0 || z < 0 || x >= N || z >= N || y < 1 || y >= H) return false;
   const cell = x + N * (z + N * y);
-  if (W.vox[cell] !== AIR || !supported(W, x, y, z)) return false;
+  if (W.vox[cell] !== AIR || !supported(W, x, y, z, blockId === DOOR)) return false;
   const tree = treeAt(W, x, z);
   if (tree && y >= tree.y) return false; // the trunk or inside the canopy
   return !W.bushAt.has(cell) && !W.slots.has(cell);
@@ -46,10 +57,13 @@ function buildable(W, x, y, z) {
 /** The cells whose block can hold up a new block: below it, and beside it on each side. */
 const SUPPORTS = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
 
-/** Whether a block in cell (x, y, z) would rest on, or be attached to, a solid block that isn't about to be dug. */
-function supported(W, x, y, z) {
+/**
+ * Whether a block in cell (x, y, z) would rest on, or be attached to, a solid block that isn't about to be dug.
+ * With `floorOnly`, only the block below counts.
+ */
+function supported(W, x, y, z, floorOnly) {
   const N = W.N;
-  for (const [dx, dy, dz] of SUPPORTS) {
+  for (const [dx, dy, dz] of floorOnly ? SUPPORTS.slice(0, 1) : SUPPORTS) {
     const supportX = x + dx;
     const supportZ = z + dz;
     if (supportX < 0 || supportZ < 0 || supportX >= N || supportZ >= N) continue;
@@ -60,25 +74,32 @@ function supported(W, x, y, z) {
 }
 
 /**
- * Fills cell (x, y, z) with block `blockId`: keeps the surface height and the sky light table exact, clears the
- * mark, and lifts loose items in the cell onto the new block. Returns whether it was placed.
+ * Fills cell (x, y, z) with block `blockId`: keeps the surface height and the sky light table exact (solid blocks
+ * only; doors and windows let light through), clears the mark, and moves loose items in the cell: onto a new solid
+ * block, or to `itemsTo` ([x, y, z], where the builder stands) for a window. Items can stay in a doorway. Returns
+ * whether it was placed.
  */
-function place(W, x, y, z, blockId) {
-  if (!buildable(W, x, y, z)) return false;
+function place(W, x, y, z, blockId, itemsTo = [x, y + 1, z]) {
+  if (!buildable(W, x, y, z, blockId)) return false;
   const N = W.N;
   const cell = x + N * (z + N * y);
   W.vox[cell] = blockId;
-  skyPlaced(W, x, y, z);
-  const column = x + N * z;
-  if (y > W.hm[column]) W.hm[column] = y;
+  if (OP[blockId]) {
+    skyPlaced(W, x, y, z);
+    const column = x + N * z;
+    if (y > W.hm[column]) W.hm[column] = y;
+  } else {
+    W.decor.add(cell);
+  }
   W.build.delete(cell);
   if (W.bad) W.bad.delete(cell);
 
   const loose = W.itemAt.get(cell);
-  if (loose) {
+  if (loose && blockId !== DOOR) {
     W.itemAt.delete(cell);
+    const [toX, toY, toZ] = OP[blockId] ? [x, y + 1, z] : itemsTo;
     for (const item of loose) {
-      item.y = y + 1;
+      Object.assign(item, { x: toX, y: toY, z: toZ });
       placeAt(W, item);
     }
   }
@@ -191,10 +212,10 @@ function buildGoal(W, me, types, occupied) {
       const cell = cellX + N * (cellZ + N * cellY);
       const mark = W.build.get(cell);
       if (!mark || !types.has(mark.type) || !buildJobOpen(W, cell, mark, me)) continue;
-      if (occupied.has(cell) || !buildable(W, cellX, cellY, cellZ)) continue;
+      if (occupied.has(cell) || !buildable(W, cellX, cellY, cellZ, blockFor(mark.type))) continue;
       if (safetyChecks >= SAFETY_CHECKS_PER_SEARCH) return null;
       safetyChecks++;
-      if (!safeBuild(W, [x, y, z], [cellX, cellY, cellZ], BUILDS[mark.type], occupied)) {
+      if (!safeBuild(W, [x, y, z], [cellX, cellY, cellZ], blockFor(mark.type), occupied)) {
         unsafe.set(cell, W.now || 0);
         open--;
         continue;
@@ -230,4 +251,4 @@ function materialGoal(W, types) {
   };
 }
 
-export { markBuild, unmarkBuild, buildable, place, safeBuild, buildJobOpen, typesWanted, buildGoal, materialGoal };
+export { DECORATIONS, blockFor, markBuild, unmarkBuild, buildable, place, safeBuild, buildJobOpen, typesWanted, buildGoal, materialGoal };

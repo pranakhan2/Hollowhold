@@ -25,7 +25,7 @@
 import { CFG } from '../config.js';
 import { HAIRS } from '../models.js';
 import { emit, struck } from './events.js';
-import { buildGoal, buildable, materialGoal, place, safeBuild, typesWanted } from './build.js';
+import { DECORATIONS, blockFor, buildGoal, buildable, materialGoal, place, safeBuild, typesWanted } from './build.js';
 import { BUILDS, addItem, placeAt, releaseSlot, reserveSlot, roomFor, unplace } from './items.js';
 import { anyWorkFor, continueReachFlood, dig, itemGoal, safeDig, slotGoal, startReachFlood, workGoal } from './jobs.js';
 import { D8, search, settle, standable, swimmable, treeAt, walkable } from './path.js';
@@ -185,7 +185,7 @@ function createCrew(W, hooks = {}, people = null) {
   //   mine { i, b }      dig block i at position b      fell { t }   fell tree t
   //   forage { b }       pick bush b                     pick { it }  pick up item it (forBuild: to build with)
   //   drop { k, sl }     put the carried item on tile sl at cell k
-  //   build { m, i, b }  fill marked cell i (mark m, position b) with the carried item
+  //   build { m, i, b }  fill marked cell i (mark m, position b) with the carried item, or fit a door or window
   //   move, wander, aside   walk somewhere (a player order, idle wandering, or stepping off a marked block)
   // Claims stop two people taking the same block, tree, bush, item or tile; they are released whenever a job ends.
 
@@ -365,11 +365,18 @@ function createCrew(W, hooks = {}, people = null) {
   }
 
   /**
-   * A route to material for building: only for item types that marked cells are waiting for (beyond what others
-   * are already fetching) and that lie somewhere, and only once a cell that can be built is known to be within
-   * reach, so nobody fetches material for a job they can't do.
+   * Building work: a door or window to fit (they need no material), or else a route to material for building: only
+   * for item types that marked cells are waiting for (beyond what others are already fetching) and that lie
+   * somewhere, and only once a cell that can be built is known to be within reach, so nobody fetches material for a
+   * job they can't do.
    */
   function findBuildWork(person) {
+    const occupied = occupiedBy(cits, person);
+    const decorations = new Set([...typesWanted(W, person.id, new Map())].filter((type) => DECORATIONS[type]));
+    if (decorations.size) {
+      const route = search(W, person.c, buildGoal(W, person.id, decorations, occupied));
+      if (route) return route;
+    }
     const fetching = new Map();
     const carried = new Set();
     for (const other of cits) {
@@ -379,10 +386,11 @@ function createCrew(W, hooks = {}, people = null) {
     }
     const wanted = typesWanted(W, person.id, fetching);
     for (const type of wanted) {
-      if (!W.items.some((item) => item.type === type && !item.res && !carried.has(item))) wanted.delete(type);
+      const lying = !DECORATIONS[type] && W.items.some((item) => item.type === type && !item.res && !carried.has(item));
+      if (!lying) wanted.delete(type);
     }
     if (!wanted.size) return null;
-    const site = search(W, person.c, buildGoal(W, person.id, wanted, occupiedBy(cits, person)));
+    const site = search(W, person.c, buildGoal(W, person.id, wanted, occupied));
     if (!site) return null;
     return search(W, person.c, materialGoal(W, new Set([site.res.m.type])));
   }
@@ -426,7 +434,8 @@ function createCrew(W, hooks = {}, people = null) {
       if (job.b.gone || !job.b.ripe || !job.b.mark) return release(person), done(person);
       startWork(person, WORK.forageSeconds, job.b.x, job.b.z);
     } else if (job.type === 'build') {
-      if (W.build.get(job.i) !== job.m || !person.carry) return release(person), done(person);
+      const materialMissing = !DECORATIONS[job.m.type] && !person.carry;
+      if (W.build.get(job.i) !== job.m || materialMissing) return release(person), done(person);
       startWork(person, WORK.buildSeconds, job.b[0], job.b[2]);
     } else if (job.type === 'pick') {
       job.it.res = false;
@@ -578,8 +587,9 @@ function createCrew(W, hooks = {}, people = null) {
   }
 
   function buildStep(person, job, dt, now, actBefore) {
-    const item = person.carry;
-    if (W.build.get(job.i) !== job.m || !item) {
+    // a decoration needs no material; a block is built from the item carried
+    const item = DECORATIONS[job.m.type] ? null : person.carry;
+    if (W.build.get(job.i) !== job.m || (!item && !DECORATIONS[job.m.type])) {
       release(person);
       return done(person);
     }
@@ -598,19 +608,21 @@ function createCrew(W, hooks = {}, people = null) {
     } else {
       person.wait = 0;
     }
-    const blockId = BUILDS[item.type];
+    const blockId = blockFor(job.m.type);
     if (struck(actBefore, person.act)) emit('knock', job.b[0], job.b[1], job.b[2], blockId);
     if (person.act < person.dur) return;
     // checked again now: the cell may have changed, and two separately safe blocks can together strand someone
     const [x, y, z] = job.b;
-    if (!buildable(W, x, y, z) || !safeBuild(W, person.c, job.b, blockId, occupiedBy(cits, person))) {
+    if (!buildable(W, x, y, z, blockId) || !safeBuild(W, person.c, job.b, blockId, occupiedBy(cits, person))) {
       (W.bad || (W.bad = new Map())).set(job.i, now);
       release(person);
       return done(person);
     }
-    place(W, x, y, z, blockId);
-    person.carry = null;
-    W.items.splice(W.items.indexOf(item), 1);
+    place(W, x, y, z, blockId, person.c);
+    if (item) {
+      person.carry = null;
+      W.items.splice(W.items.indexOf(item), 1);
+    }
     emit('build', x, y, z, blockId);
     built(job.b, person);
     release(person);

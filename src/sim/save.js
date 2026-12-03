@@ -10,14 +10,15 @@
 // Any change to what a save holds must bump SAVE_VERSION and keep loading the previous version, or players lose
 // their colonies.
 //
-// Versions: 1 the first; 2 adds cells marked for building (build). Built blocks need nothing new: they are blocks.
-import { H, OP } from '../world/blocks.js';
+// Versions: 1 the first; 2 adds cells marked for building (build); 3 adds windows with closed shutters (shut).
+// Built blocks, doors and windows need nothing new: they are blocks, and W.decor is rebuilt from the grid.
+import { DOOR, H, OP, WINDOW } from '../world/blocks.js';
 import { computeShade } from '../world/gen.js';
 import { newSlot, placeAt } from './items.js';
 import { initWorldState, setDes } from './jobs.js';
 import { label } from './path.js';
 
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 /** The oldest save format this version still loads. */
 const OLDEST_LOADABLE = 1;
 
@@ -43,6 +44,7 @@ function snapshot(W, cits, meta = {}) {
     part: [...W.part],
     force: [...(W.force || [])],
     build: [...W.build].map(([cell, mark]) => [cell, mark.type]),
+    shut: [...W.shut],
     people: cits.map((person) => ({
       id: person.id,
       name: person.name,
@@ -87,6 +89,8 @@ function restore(save) {
   if (save.force.length) W.force = new Set(save.force);
   for (const cell of save.slots) W.slots.set(cell, newSlot());
   for (const [cell, type] of save.build || []) W.build.set(cell, { type, claim: null }); // none before version 2
+  for (let cell = 0; cell < vox.length; cell++) if (vox[cell] === DOOR || vox[cell] === WINDOW) W.decor.add(cell);
+  for (const cell of save.shut || []) W.shut.add(cell); // none before version 3
 
   // carried items are held, not lying anywhere
   const carried = new Set(save.people.map((person) => person.carry).filter((index) => index >= 0));

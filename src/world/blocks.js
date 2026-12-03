@@ -23,9 +23,12 @@ const CLAY = 12;
 // built by the crew (sim/jobs.js place): from stone items and from logs
 const BRICK = 13;
 const WOOD = 14;
+// decorations the crew fits, drawn as models rather than cubes (render/frame.js): see-through, not solid
+const DOOR = 15;
+const WINDOW = 16;
 
 /** Display names, indexed by block id. */
-const NAMES = ['Air', 'Stone', 'Dirt', 'Grass', 'Sand', 'Gravel', 'Snow', 'Water', 'Coal seam', 'Iron ore', 'Gold vein', 'Bedrock', 'Clay', 'Stone bricks', 'Wooden planks'];
+const NAMES = ['Air', 'Stone', 'Dirt', 'Grass', 'Sand', 'Gravel', 'Snow', 'Water', 'Coal seam', 'Iron ore', 'Gold vein', 'Bedrock', 'Clay', 'Stone bricks', 'Wooden planks', 'Wooden door', 'Window'];
 
 /** Colour of each block's top face as [red, green, blue], 0 to 255, indexed by block id. */
 const COL = [
@@ -44,6 +47,8 @@ const COL = [
   [150, 160, 172], // clay
   [158, 152, 142], // stone bricks
   [160, 116, 70], // wooden planks
+  [132, 92, 54], // door
+  [150, 110, 68], // window
 ];
 
 /** Colour of each block's sides: the same as the top, except grass shows dirt and snow shows stone. */
@@ -55,11 +60,16 @@ SIDE[SNOW] = COL[STONE];
 const OP = new Uint8Array(16);
 for (let block = 1; block <= WOOD; block++) OP[block] = block === WATER ? 0 : 1;
 
+/** PASS[block] is 1 for what people can walk through: air, and doors. */
+const PASS = new Uint8Array(32);
+PASS[AIR] = 1;
+PASS[DOOR] = 1;
+
 /** Whether the crew can dig a block: everything except air, water and the indestructible bedrock. */
 const minable = (block) => block !== AIR && block !== WATER && block !== BEDROCK;
 
 /** Block ids by the names used in config/blocks.json. */
-const BLOCK_ID = { air: AIR, stone: STONE, dirt: DIRT, grass: GRASS, sand: SAND, gravel: GRAVEL, snow: SNOW, water: WATER, coal: COAL, iron: IRON, gold: GOLD, bedrock: BEDROCK, clay: CLAY, brick: BRICK, wood: WOOD };
+const BLOCK_ID = { air: AIR, stone: STONE, dirt: DIRT, grass: GRASS, sand: SAND, gravel: GRAVEL, snow: SNOW, water: WATER, coal: COAL, iron: IRON, gold: GOLD, bedrock: BEDROCK, clay: CLAY, brick: BRICK, wood: WOOD, door: DOOR, window: WINDOW };
 
 /** DROP[block] = { item, chance }: the item digging the block leaves, and how often. */
 const DROP = {};
@@ -73,4 +83,4 @@ for (const [name, settings] of Object.entries(CFG.blocks)) {
   if (settings.drop) DROP[id] = { item: settings.drop, chance: settings.dropChance ?? 1 };
 }
 
-export { H, BASE, AIR, STONE, DIRT, GRASS, SAND, GRAVEL, SNOW, WATER, COAL, IRON, GOLD, BEDROCK, CLAY, BRICK, WOOD, NAMES, COL, SIDE, OP, BLOCK_ID, minable, DROP, DIG_T };
+export { H, BASE, AIR, STONE, DIRT, GRASS, SAND, GRAVEL, SNOW, WATER, COAL, IRON, GOLD, BEDROCK, CLAY, BRICK, WOOD, DOOR, WINDOW, NAMES, COL, SIDE, OP, PASS, BLOCK_ID, minable, DROP, DIG_T };

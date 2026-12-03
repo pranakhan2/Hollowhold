@@ -251,11 +251,12 @@ function mesh(W, cut, x0, z0, x1, z1, ghost) {
         const block = vox[x + N * (z + N * y)];
         if (!block || (ghost && block === WATER)) continue;
         const isWater = block === WATER;
+        if (!isWater && !OP[block]) continue; // doors and windows are drawn as models
         for (let f = 0; f < 6; f++) {
           const face = FACES[f];
           const neighbour = blockAt(x + face.normal[0], y + face.normal[1], z + face.normal[2]);
-          // solid faces show against anything see-through; water faces only against air
-          if (isWater ? neighbour !== AIR : OP[neighbour]) continue;
+          // solid faces show against anything see-through; water faces against anything but water and solids
+          if (isWater ? neighbour === WATER || OP[neighbour] : OP[neighbour]) continue;
           const lowered = isWater && blockAt(x, y + 1, z) !== WATER;
           addFace(isWater ? water : opaque, face, x, y, z, block, isWater, lowered);
         }
