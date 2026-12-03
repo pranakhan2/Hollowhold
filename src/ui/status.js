@@ -1,43 +1,160 @@
-// The status pill, job and stock summaries, and the people list.
-import{W,cits,follow,msg,msgT,set,speed}from'../game/state.js';
-import{cam}from'../render/camera.js';
-import{CAP,CATS,ITEMS,freeSlots}from'../sim/items.js';
-import{isBad}from'../sim/jobs.js';
-import{$}from'./dom.js';
-import{NAMES}from'../world/blocks.js';
-function say(m){set.msg(m);set.msgT(3.5);status()}
-function activity(c){const j=c.job;let a='Idle';
-  if(j){if(j.type==='mine')a=c.mode==='work'?`Digging ${NAMES[W.vox[j.i]].toLowerCase()} ${Math.min(99,Math.round(c.act/c.dur*100))}%`:'Heading to a dig';
-    else if(j.type==='fell')a=c.mode==='work'?'Chopping a tree':'Walking to a tree';
-    else if(j.type==='forage')a=c.mode==='work'?'Picking berries':'Heading to a berry bush';
-    else if(j.type==='pick')a=`Fetching ${ITEMS[j.it.type].name.toLowerCase()}`;
-    else if(j.type==='drop')a=`Hauling ${ITEMS[c.carry.type].name.toLowerCase()}`;
-    else if(j.type==='move')a='Walking';else if(j.type==='wander')a='Wandering';else if(j.type==='aside')a='Stepping aside'}
-  if(c.sink>.5&&c.mode==='walk')a=!j||j.type==='move'||j.type==='wander'?'Swimming':a+', swimming';
-  return a}
-// stock grouped by catalogue branch, e.g. "Food › Plant food › Fruit: 4 berries"
-function stockText(){const by=new Map();
-  for(const it of W.items){const d=ITEMS[it.type],g=d.path.slice(0,-1).map(p=>CATS[p].name).join(' › ');if(!by.has(g))by.set(g,{});const o=by.get(g);(o[it.type]||(o[it.type]={s:0,l:0}))[it.pile?'s':'l']++}
-  if(!by.size)return'Nothing gathered yet.';
-  return[...by].map(([g,o])=>g+': '+Object.entries(o).map(([t,c])=>`${c.s+c.l} ${ITEMS[t].name.toLowerCase()}`+(c.l?` (${c.l} loose)`:'')).join(', ')).join('\n')}
-function status(){if(!W||!cits.length)return;
-  const busy=cits.filter(c=>c.job&&c.job.type!=='wander'&&c.job.type!=='aside').length;
-  $('p-name').textContent=follow?follow.name:`${cits.length} citizens`;
-  $('p-act').textContent=(msgT>0?msg+' · ':'')+(speed===0?'Paused · ':'')+(follow?activity(follow):`${busy} working, ${cits.length-busy} idle`);
-  const marked=W.trees.filter(t=>t.mark&&!t.gone).length,stairs=W.stairs||0,bm=W.bushes.filter(b=>b.mark&&!b.gone),ripe=bm.filter(b=>b.ripe).length;
-  $('j-queue').textContent=(W.desSet.size||marked||bm.length)?`${W.desSet.size} block${W.desSet.size===1?'':'s'} to dig · ${marked} tree${marked===1?'':'s'} to fell · ${bm.length} bush${bm.length===1?'':'es'} in forage areas (${ripe} ripe)`:'No jobs queued.';
-  const kept=W.desSet.size&&W.desSet.size<3000?[...W.desSet].filter(i=>isBad(W,i)).length:0;
-  $('j-stairs').hidden=!kept&&!(stairs&&W.desSet.size);
-  $('j-stairs').textContent=(stairs&&W.desSet.size?`Deep digs keep a staircase of up to ${stairs} steps along one edge so people can climb out. `:'')+(kept?`${kept} marked block${kept===1?' is':'s are'} being kept as a step because digging ${kept===1?'it':'them'} would cut someone or something off. Tap one and choose Dig anyway if you're sure.`:'');
-  $('z-stock').textContent=(W.slots.size?`${W.slots.size} tiles, ${freeSlots(W)} empty. Each tile holds one kind of item: ${Object.entries(CAP).map(([t,n])=>`${n} ${ITEMS[t].name.toLowerCase()}`).join(', ')}.`:'No stockpiles yet.')+'\n'+stockText();
-  for(const c of cits){const row=c.row;if(!row)continue;row.querySelector('span').textContent=activity(c)+(c.carry&&c.job?.type!=='drop'?` · carrying ${ITEMS[c.carry.type].name.toLowerCase()}`:'');
-    const b=row.querySelector('button');b.textContent=follow===c?'Following':'Follow';b.classList.toggle('on',follow===c)}}
-function buildPeople(){const L=$('p-list');L.replaceChildren();
-  for(const c of cits){const row=document.createElement('div');row.className='person';
-    const dot=document.createElement('i');dot.style.background=`rgb(${c.look.shirt})`;dot.style.borderColor=`rgb(${c.look.hair})`;
-    const t=document.createElement('div'),b=document.createElement('b'),sp=document.createElement('span');b.textContent=c.name;t.append(b,sp);
-    const bt=document.createElement('button');bt.textContent='Follow';bt.onclick=()=>{setFollow(follow===c?null:c);status()};
-    row.append(dot,t,bt);L.append(row);c.row=row}}
-function setFollow(c){set.follow(c||null);$('pill').classList.toggle('following',!!follow);if(follow&&cam.dist>60)cam.dist=36;status()}
+// The status pill, the job and stock summaries in the Jobs and Zones sheets, and the people list.
+import { W, cits, follow, msg, msgT, set, speed } from '../game/state.js';
+import { cam } from '../render/camera.js';
+import { CAP, CATS, ITEMS, freeSlots } from '../sim/items.js';
+import { isBad } from '../sim/jobs.js';
+import { NAMES } from '../world/blocks.js';
+import { $ } from './dom.js';
 
-export{say,activity,stockText,status,buildPeople,setFollow};
+const MESSAGE_SECONDS = 3.5;
+// Counting blocks kept as steps checks each mark's safety, so it is skipped for huge digs.
+const MAX_MARKS_TO_CHECK = 3000;
+// Following someone zooms in this close, if the camera was further out than FOLLOW_ZOOM_FROM.
+const FOLLOW_ZOOM = 36;
+const FOLLOW_ZOOM_FROM = 60;
+
+/** Shows a short message in the status pill for a few seconds. */
+function say(message) {
+  set.msg(message);
+  set.msgT(MESSAGE_SECONDS);
+  status();
+}
+
+const itemName = (type) => ITEMS[type].name.toLowerCase();
+/** "s" when `count` isn't 1. */
+const plural = (count, many = 's', one = '') => (count === 1 ? one : many);
+
+/** What a person is doing, in a few words: "Digging stone 40%", "Hauling logs", "Idle"... */
+function activity(person) {
+  const job = person.job;
+  const working = person.mode === 'work';
+  let text = 'Idle';
+  if (job) {
+    if (job.type === 'mine') {
+      text = working ? `Digging ${NAMES[W.vox[job.i]].toLowerCase()} ${Math.min(99, Math.round((person.act / person.dur) * 100))}%` : 'Heading to a dig';
+    } else if (job.type === 'fell') text = working ? 'Chopping a tree' : 'Walking to a tree';
+    else if (job.type === 'forage') text = working ? 'Picking berries' : 'Heading to a berry bush';
+    else if (job.type === 'pick') text = `Fetching ${itemName(job.it.type)}`;
+    else if (job.type === 'drop') text = `Hauling ${itemName(person.carry.type)}`;
+    else if (job.type === 'move') text = 'Walking';
+    else if (job.type === 'wander') text = 'Wandering';
+    else if (job.type === 'aside') text = 'Stepping aside';
+  }
+  if (person.sink > 0.5 && person.mode === 'walk') {
+    const justMoving = !job || job.type === 'move' || job.type === 'wander';
+    text = justMoving ? 'Swimming' : text + ', swimming';
+  }
+  return text;
+}
+
+/** The stock, grouped by catalogue branch, one line per branch: "Food › Plant food › Fruit: 4 berries (1 loose)". */
+function stockText() {
+  // branch name -> { item type -> { s: stockpiled count, l: loose count } }
+  const byBranch = new Map();
+  for (const item of W.items) {
+    const branch = ITEMS[item.type].path
+      .slice(0, -1)
+      .map((category) => CATS[category].name)
+      .join(' › ');
+    if (!byBranch.has(branch)) byBranch.set(branch, {});
+    const counts = byBranch.get(branch);
+    if (!counts[item.type]) counts[item.type] = { s: 0, l: 0 };
+    counts[item.type][item.pile ? 's' : 'l']++;
+  }
+  if (!byBranch.size) return 'Nothing gathered yet.';
+  const lines = [];
+  for (const [branch, counts] of byBranch) {
+    const parts = Object.entries(counts).map(([type, count]) => `${count.s + count.l} ${itemName(type)}` + (count.l ? ` (${count.l} loose)` : ''));
+    lines.push(branch + ': ' + parts.join(', '));
+  }
+  return lines.join('\n');
+}
+
+/** Refreshes the status pill, the Jobs and Zones summaries, and the people list. */
+function status() {
+  if (!W || !cits.length) return;
+  const busy = cits.filter((person) => person.job && person.job.type !== 'wander' && person.job.type !== 'aside').length;
+  $('p-name').textContent = follow ? follow.name : `${cits.length} citizens`;
+  $('p-act').textContent = (msgT > 0 ? msg + ' · ' : '') + (speed === 0 ? 'Paused · ' : '') + (follow ? activity(follow) : `${busy} working, ${cits.length - busy} idle`);
+  updateJobSummary();
+  $('z-stock').textContent = stockpileSummary() + '\n' + stockText();
+  updatePeopleRows();
+}
+
+function updateJobSummary() {
+  const blocks = W.desSet.size;
+  const trees = W.trees.filter((tree) => tree.mark && !tree.gone).length;
+  const markedBushes = W.bushes.filter((bush) => bush.mark && !bush.gone);
+  const ripe = markedBushes.filter((bush) => bush.ripe).length;
+  const bushes = markedBushes.length;
+  $('j-queue').textContent =
+    blocks || trees || bushes
+      ? `${blocks} block${plural(blocks)} to dig · ${trees} tree${plural(trees)} to fell · ${bushes} bush${plural(bushes, 'es')} in forage areas (${ripe} ripe)`
+      : 'No jobs queued.';
+
+  const stairs = W.stairs || 0;
+  const keptAsSteps = blocks && blocks < MAX_MARKS_TO_CHECK ? [...W.desSet].filter((cell) => isBad(W, cell)).length : 0;
+  const stairsNote = stairs && blocks ? `Deep digs keep a staircase of up to ${stairs} steps along one edge so people can climb out. ` : '';
+  const keptNote = keptAsSteps
+    ? `${keptAsSteps} marked block${plural(keptAsSteps, 's are', ' is')} being kept as a step because digging ${plural(keptAsSteps, 'them', 'it')} would cut someone or something off. Tap one and choose Dig anyway if you're sure.`
+    : '';
+  $('j-stairs').hidden = !keptAsSteps && !(stairs && blocks);
+  $('j-stairs').textContent = stairsNote + keptNote;
+}
+
+function stockpileSummary() {
+  if (!W.slots.size) return 'No stockpiles yet.';
+  const capacities = Object.entries(CAP)
+    .map(([type, cap]) => `${cap} ${itemName(type)}`)
+    .join(', ');
+  return `${W.slots.size} tiles, ${freeSlots(W)} empty. Each tile holds one kind of item: ${capacities}.`;
+}
+
+function updatePeopleRows() {
+  for (const person of cits) {
+    const row = person.row;
+    if (!row) continue;
+    const carrying = person.carry && person.job?.type !== 'drop' ? ` · carrying ${itemName(person.carry.type)}` : '';
+    row.querySelector('span').textContent = activity(person) + carrying;
+    const button = row.querySelector('button');
+    button.textContent = follow === person ? 'Following' : 'Follow';
+    button.classList.toggle('on', follow === person);
+  }
+}
+
+/** Builds the People sheet's list: a colour dot, the name and activity, and a Follow button for each person. */
+function buildPeople() {
+  const list = $('p-list');
+  list.replaceChildren();
+  for (const person of cits) {
+    const row = document.createElement('div');
+    row.className = 'person';
+    const dot = document.createElement('i');
+    dot.style.background = `rgb(${person.look.shirt})`;
+    dot.style.borderColor = `rgb(${person.look.hair})`;
+    const text = document.createElement('div');
+    const name = document.createElement('b');
+    const activityText = document.createElement('span');
+    name.textContent = person.name;
+    text.append(name, activityText);
+    const followButton = document.createElement('button');
+    followButton.textContent = 'Follow';
+    followButton.onclick = () => {
+      setFollow(follow === person ? null : person);
+      status();
+    };
+    row.append(dot, text, followButton);
+    list.append(row);
+    person.row = row;
+  }
+}
+
+/** Makes the camera follow `person` (or nobody, with null), zooming in if it is far out. */
+function setFollow(person) {
+  set.follow(person || null);
+  $('pill').classList.toggle('following', !!follow);
+  if (follow && cam.dist > FOLLOW_ZOOM_FROM) cam.dist = FOLLOW_ZOOM;
+  status();
+}
+
+export { say, activity, stockText, status, buildPeople, setFollow };

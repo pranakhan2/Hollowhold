@@ -1,39 +1,117 @@
-// Wiring for the sheets' buttons and sliders.
-import{CFG}from'../config.js';
-import{W,cits,cut,set,tool}from'../game/state.js';
-import{build,setCut}from'../game/world.js';
-import{resetCam}from'../render/camera.js';
-import{canSwim,setSwim}from'../sim/path.js';
-import{renderCard}from'./card.js';
-import{$}from'./dom.js';
-import{SHEETS,closeSheets,toggleSheet}from'./sheets.js';
-import{setFollow,status}from'./status.js';
-import{setTool,stopAll}from'./tools.js';
-const randSeed=()=>String(Math.floor(Math.random()*1e9));
-function initControls(){
-  const D=CFG.world.defaults,sz=$('size');
-  for(const n of CFG.world.sizes){const o=document.createElement('option');o.textContent=n;o.selected=n===D.size;sz.append(o)}
-  $('mtn').value=D.mountains;$('sea').value=D.waterLevel;$('forest').value=D.forest;$('rivers').value=D.rivers;
-for(const id of['mtn','sea','forest','rivers']){const r=$(id),l=()=>{$('v-'+id).textContent=r.value};l();r.addEventListener('input',l);r.addEventListener('change',()=>build(false))}
-$('size').addEventListener('change',()=>build(true));
-$('cut').addEventListener('input',e=>setCut(+e.target.value));
-$('cut-dn').addEventListener('click',()=>setCut(cut-1));$('cut-up').addEventListener('click',()=>setCut(cut+1));
-$('rand').addEventListener('click',()=>{$('seed').value=randSeed();build(true)});
-$('go').addEventListener('click',()=>build(true));
-$('seed').addEventListener('keydown',e=>{if(e.key==='Enter')build(true)});
-$('reset').addEventListener('click',()=>{setFollow(null);resetCam()});
-$('stop').addEventListener('click',()=>W&&stopAll());
-document.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(tool===b.dataset.tool?'inspect':b.dataset.tool)));
-document.querySelectorAll('[data-depth]').forEach(b=>b.addEventListener('click',()=>{set.depth(+b.dataset.depth);document.querySelectorAll('[data-depth]').forEach(c=>c.classList.toggle('on',c===b))}));
-document.querySelectorAll('[data-speed]').forEach(b=>b.addEventListener('click',()=>{set.speed(+b.dataset.speed);document.querySelectorAll('[data-speed]').forEach(c=>c.classList.toggle('on',c===b));status()}));
-for(const n of SHEETS){$('d-'+n).addEventListener('click',()=>toggleSheet(n));$('s-'+n).querySelector('.x').addEventListener('click',closeSheets)}
-$('pill').addEventListener('click',()=>toggleSheet('people'));
-// Debug sheet: only with ?debug in the address. Its settings are kept across reloads but only apply in debug mode,
-// so a normal launch always plays with the defaults.
-const DBG='hollowhold-debug';let dbg={};try{dbg=JSON.parse(localStorage.getItem(DBG)||'{}')}catch{}
-if(new URLSearchParams(location.search).has('debug')){$('d-debug').hidden=false;$('dock').classList.add('dbg');if(dbg.swim===false)setSwim(false)}$('dbg-swim').checked=canSwim();
-$('dbg-swim').addEventListener('change',e=>{setSwim(e.target.checked);dbg.swim=e.target.checked;try{localStorage.setItem(DBG,JSON.stringify(dbg))}catch{}
-  for(const c of cits)c.scan=c.miss=0;renderCard();status()});
+// Wiring for the dock, the sheets' buttons and sliders, and the Debug sheet.
+import { CFG } from '../config.js';
+import { W, cits, cut, set, tool } from '../game/state.js';
+import { build, setCut } from '../game/world.js';
+import { resetCam } from '../render/camera.js';
+import { canSwim, setSwim } from '../sim/path.js';
+import { renderCard } from './card.js';
+import { $ } from './dom.js';
+import { SHEETS, closeSheets, toggleSheet } from './sheets.js';
+import { setFollow, status } from './status.js';
+import { setTool, stopAll } from './tools.js';
+
+const randSeed = () => String(Math.floor(Math.random() * 1e9));
+
+function initControls() {
+  initWorldSheet();
+  $('cut').addEventListener('input', (event) => setCut(+event.target.value));
+  $('cut-dn').addEventListener('click', () => setCut(cut - 1));
+  $('cut-up').addEventListener('click', () => setCut(cut + 1));
+  $('reset').addEventListener('click', () => {
+    setFollow(null);
+    resetCam();
+  });
+  $('stop').addEventListener('click', () => W && stopAll());
+  document.querySelectorAll('[data-tool]').forEach((button) =>
+    button.addEventListener('click', () => setTool(tool === button.dataset.tool ? 'inspect' : button.dataset.tool)),
+  );
+  initChoiceButtons('[data-depth]', (button) => set.depth(+button.dataset.depth));
+  initChoiceButtons('[data-speed]', (button) => {
+    set.speed(+button.dataset.speed);
+    status();
+  });
+  for (const name of SHEETS) {
+    $('d-' + name).addEventListener('click', () => toggleSheet(name));
+    $('s-' + name).querySelector('.x').addEventListener('click', closeSheets);
+  }
+  $('pill').addEventListener('click', () => toggleSheet('people'));
+  initDebugSheet();
 }
 
-export{randSeed,initControls};
+/** World sheet: size, the terrain sliders (each change rebuilds the world on the same seed) and the seed. */
+function initWorldSheet() {
+  const defaults = CFG.world.defaults;
+  const sizeSelect = $('size');
+  for (const size of CFG.world.sizes) {
+    const option = document.createElement('option');
+    option.textContent = size;
+    option.selected = size === defaults.size;
+    sizeSelect.append(option);
+  }
+  $('mtn').value = defaults.mountains;
+  $('sea').value = defaults.waterLevel;
+  $('forest').value = defaults.forest;
+  $('rivers').value = defaults.rivers;
+  for (const id of ['mtn', 'sea', 'forest', 'rivers']) {
+    const slider = $(id);
+    const showValue = () => {
+      $('v-' + id).textContent = slider.value;
+    };
+    showValue();
+    slider.addEventListener('input', showValue);
+    slider.addEventListener('change', () => build(false));
+  }
+  sizeSelect.addEventListener('change', () => build(true));
+  $('rand').addEventListener('click', () => {
+    $('seed').value = randSeed();
+    build(true);
+  });
+  $('go').addEventListener('click', () => build(true));
+  $('seed').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') build(true);
+  });
+}
+
+/** A group of buttons where one is chosen at a time (marked 'on'). */
+function initChoiceButtons(selector, onChoose) {
+  const buttons = document.querySelectorAll(selector);
+  buttons.forEach((button) =>
+    button.addEventListener('click', () => {
+      onChoose(button);
+      buttons.forEach((other) => other.classList.toggle('on', other === button));
+    }),
+  );
+}
+
+// Debug sheet: only with ?debug in the address. Its settings are kept across reloads but only apply in debug mode,
+// so a normal launch always plays with the defaults.
+const DEBUG_STORAGE_KEY = 'hollowhold-debug';
+
+function initDebugSheet() {
+  let settings = {};
+  try {
+    settings = JSON.parse(localStorage.getItem(DEBUG_STORAGE_KEY) || '{}');
+  } catch {
+    // storage unavailable or corrupt: start from the defaults
+  }
+  if (new URLSearchParams(location.search).has('debug')) {
+    $('d-debug').hidden = false;
+    $('dock').classList.add('dbg');
+    if (settings.swim === false) setSwim(false);
+  }
+  $('dbg-swim').checked = canSwim();
+  $('dbg-swim').addEventListener('change', (event) => {
+    setSwim(event.target.checked);
+    settings.swim = event.target.checked;
+    try {
+      localStorage.setItem(DEBUG_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // not saved; it still applies until reload
+    }
+    for (const person of cits) person.scan = person.miss = 0;
+    renderCard();
+    status();
+  });
+}
+
+export { randSeed, initControls };

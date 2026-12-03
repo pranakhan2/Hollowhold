@@ -1,116 +1,397 @@
-// Sound. Background music loops from config/audio.json's file. Effects are synthesised with Web Audio (no audio files), placed by distance and screen side, and capped so a
-// busy crew at 4x doesn't turn into noise. Ambience follows the view: wind on high ground, birds near forest, drips
-// when the cut level is underground. Settings are in config/audio.json; the player's volumes are kept on the device.
-import{CFG}from'../config.js';
-import{events}from'../sim/events.js';
-import{W,cut}from'../game/state.js';
-import{cam,camDir,eyeOf}from'../render/camera.js';
-import{COAL,GOLD,IRON,STONE}from'../world/blocks.js';
-import{clamp,cross,nrm}from'../util/math.js';
-import{$}from'../ui/dom.js';
-import{placeSound}from'./space.js';
+// Sound. Background music loops from config/audio.json's file. Effects are synthesised with Web Audio (no audio
+// files), placed by distance and screen side, and capped so a busy crew at 4x doesn't turn into noise. Ambience
+// follows the view: wind on high ground, birds near forest, drips when the cut level is underground. Settings are
+// in config/audio.json; the player's volumes are kept on the device.
+import { CFG } from '../config.js';
+import { W, cut } from '../game/state.js';
+import { cam, camDir, eyeOf } from '../render/camera.js';
+import { events } from '../sim/events.js';
+import { $ } from '../ui/dom.js';
+import { clamp, cross, nrm } from '../util/math.js';
+import { COAL, GOLD, IRON, STONE } from '../world/blocks.js';
+import { placeSound } from './space.js';
 
-const A=CFG.audio,KEY='hollowhold.audio',HARD=new Set([STONE,COAL,IRON,GOLD]);
-let ctx=null,fx,amb,noise,music=null,musicGain=null,windLevel,ambT=0,birdT=3,dripT=2,forest=0,under=false;
-const last={},live={};
-const vol={music:A.musicVolume,effects:A.effectsVolume,ambience:A.ambienceVolume};
-try{Object.assign(vol,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch{}
+const SETTINGS = CFG.audio;
+const VOLUME_STORAGE_KEY = 'hollowhold.audio';
+// Blocks that ring when struck; the rest thud.
+const HARD_BLOCKS = new Set([STONE, COAL, IRON, GOLD]);
 
-// browsers only allow sound after the player touches the page, so start on the first tap or key
-function unlock(){
-  if(ctx){if(ctx.state==='suspended'&&!document.hidden)ctx.resume();playMusic();return}
-  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-  ctx=new AC();fx=ctx.createGain();amb=ctx.createGain();fx.connect(ctx.destination);amb.connect(ctx.destination);applyVolume();
-  noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  startWind();startMusic();
-}
-// The track is fetched whole (so the service worker can cache it for offline play) and looped through a media element,
-// which streams the decoding instead of holding minutes of raw audio in a phone's memory. Phones only start it from a
-// tap, so playMusic() runs again on every tap until it is playing.
-function startMusic(){
-  if(music||!A.music)return;music=new Audio();music.loop=true;
-  musicGain=ctx.createGain();ctx.createMediaElementSource(music).connect(musicGain);musicGain.connect(ctx.destination);applyVolume();
-  fetch(encodeURI(A.music)).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.blob()})
-    .then(b=>{music.src=URL.createObjectURL(b);playMusic()}).catch(e=>console.warn('No music:',e.message));
-}
-function playMusic(){if(music&&music.src&&music.paused&&vol.music>0&&!document.hidden)music.play().catch(()=>{})}
-const level=v=>(v/100)**2;
-// music is linear (25 = a quarter of full volume); effects and ambience use a curve that suits fine control
-function applyVolume(){if(!ctx)return;fx.gain.value=level(vol.effects);amb.gain.value=level(vol.ambience);
-  if(musicGain){musicGain.gain.value=vol.music/100;if(vol.music>0)playMusic();else music.pause()}}
-function setVolume(k,v){vol[k]=v;try{localStorage.setItem(KEY,JSON.stringify(vol))}catch{}applyVolume()}
+// All of these are made on the first tap (see unlock).
+let context = null;
+let effectsOut; // gain node all effects go through
+let ambienceOut; // gain node all ambience goes through
+let noiseBuffer; // two seconds of white noise, the raw material of most effects
+let music = null; // the <audio> element playing the track
+let musicGain = null;
+let windLevel; // gain node of the wind loop, raised on high ground
 
-// ---- building blocks: a burst of filtered noise, and a tone sliding from f0 to f1 ----
-function env(out,t,peak,att,dec){const g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+att);
-  g.gain.exponentialRampToValueAtTime(.0001,t+att+dec);g.connect(out);return g}
-function burst(out,t,type,f,q,peak,att,dec){const s=ctx.createBufferSource(),b=ctx.createBiquadFilter();s.buffer=noise;
-  b.type=type;b.frequency.value=f;b.Q.value=q;s.connect(b);b.connect(env(out,t,peak,att,dec));s.start(t,Math.random()*1.5,att+dec+.05)}
-function tone(out,t,wave,f0,f1,peak,att,dec,filt){const o=ctx.createOscillator();o.type=wave;o.frequency.setValueAtTime(f0,t);
-  o.frequency.exponentialRampToValueAtTime(f1,t+att+dec);let n=o;
-  if(filt){const b=ctx.createBiquadFilter();b.type='bandpass';b.frequency.value=filt[0];b.Q.value=filt[1];o.connect(b);n=b}
-  n.connect(env(out,t,peak,att,dec));o.start(t);o.stop(t+att+dec+.05)}
+// Ambience timers (seconds until the next check, bird call or drip) and what the view was last judged to be.
+let secondsToAmbienceCheck = 0;
+let secondsToBird = 3;
+let secondsToDrip = 2;
+let forestAmount = 0; // 0 to 1: how many trees are around the focus point
+let underground = false;
 
-// each recipe returns how long it lasts; r is a small random pitch factor, k the block or item involved
-const RECIPES={
-  dig(o,t,r,k){if(HARD.has(k)){burst(o,t,'bandpass',2600*r,1.2,.6,.002,.05);tone(o,t,'triangle',2300*r,2100*r,.22,.002,.09);tone(o,t,'sine',180*r,120,.3,.002,.05)}
-    else{burst(o,t,'lowpass',900*r,.7,.8,.004,.09);tone(o,t,'sine',140*r,90,.25,.003,.06)}return .15},
-  break(o,t,r,k){if(HARD.has(k)){burst(o,t,'lowpass',1400*r,.7,.7,.005,.28);for(const d of[.03,.07,.12])burst(o,t+d,'bandpass',3000*r,2,.2,.002,.03)}
-    else burst(o,t,'lowpass',600*r,.7,.8,.01,.22);return .35},
-  chop(o,t,r){tone(o,t,'sine',200*r,110,.7,.002,.09);burst(o,t,'bandpass',800*r,2,.5,.002,.04);burst(o,t,'highpass',3000,.7,.15,.001,.02);return .12},
-  creak(o,t,r){tone(o,t,'sawtooth',110*r,80,.25,.1,.6,[600*r,6]);return .75},
-  fall(o,t,r){tone(o,t,'sine',75*r,38,1,.005,.45);burst(o,t,'lowpass',260,.7,.7,.01,.6);burst(o,t,'highpass',3000,.7,.25,.02,.5);return .7},
-  forage(o,t,r){burst(o,t,'highpass',2800*r,.7,.35,.03,.18);burst(o,t+.12,'highpass',3200*r,.7,.25,.03,.15);return .35},
-  drop(o,t,r,k){if(k==='logs'){tone(o,t,'sine',120*r,70,.7,.003,.12);burst(o,t,'lowpass',500,.7,.4,.003,.1)}
-    else if(k==='berries')burst(o,t,'lowpass',1500*r,.7,.3,.005,.08);
-    else{tone(o,t,'sine',340*r,200,.35,.002,.05);burst(o,t,'bandpass',1800*r,1.5,.4,.002,.04)}return .15}};
+const lastPlayed = {}; // effect type -> audio time it last started
+const playing = {}; // effect type -> end times of its voices still sounding
 
-function play(e,eye,right){
-  const S=A.effects[e.type],R=RECIPES[e.type];if(!S||!R)return;const t=ctx.currentTime;
-  if(t-(last[e.type]??-9)<S.cooldown)return;
-  for(const k in live)live[k]=live[k].filter(x=>x>t);
-  const L=live[e.type]||(live[e.type]=[]);if(L.length>=S.maxVoices)return;
-  if(Object.values(live).reduce((n,l)=>n+l.length,0)>=A.maxVoices)return;
-  const{gain,pan}=placeSound(eye,right,[e.x,e.y,e.z],A.hearingDistance);if(gain*S.volume<.02)return;
-  last[e.type]=t;const o=ctx.createGain(),p=ctx.createStereoPanner();o.gain.value=gain*S.volume;p.pan.value=pan;o.connect(p);p.connect(fx);
-  const dur=R(o,t+.005,1+(Math.random()*2-1)*A.pitchVariation,e.kind);L.push(t+dur);setTimeout(()=>p.disconnect(),(dur+.3)*1000);
+/** The player's volumes, 0 to 100. */
+const volume = { music: SETTINGS.musicVolume, effects: SETTINGS.effectsVolume, ambience: SETTINGS.ambienceVolume };
+try {
+  Object.assign(volume, JSON.parse(localStorage.getItem(VOLUME_STORAGE_KEY) || '{}'));
+} catch {
+  // storage unavailable or corrupt: keep the defaults
 }
 
-// ---- ambience ----
-function startWind(){
-  const s=ctx.createBufferSource(),lp=ctx.createBiquadFilter(),mod=ctx.createGain(),lfo=ctx.createOscillator(),depth=ctx.createGain(),
-    lfo2=ctx.createOscillator(),swell=ctx.createGain();
-  s.buffer=noise;s.loop=true;lp.type='lowpass';lp.frequency.value=380;lp.Q.value=.6;
-  lfo.frequency.value=.06;depth.gain.value=220;lfo.connect(depth);depth.connect(lp.frequency);   // the wind's pitch drifts
-  mod.gain.value=.75;lfo2.frequency.value=.11;swell.gain.value=.25;lfo2.connect(swell);swell.connect(mod.gain);  // and it gusts
-  windLevel=ctx.createGain();windLevel.gain.value=0;s.connect(lp);lp.connect(mod);mod.connect(windLevel);windLevel.connect(amb);
-  s.start();lfo.start();lfo2.start();
-}
-function chirp(t,peak){const p=ctx.createStereoPanner();p.pan.value=Math.random()*1.2-.6;p.connect(amb);
-  const n=2+(Math.random()*3|0),f=2800+Math.random()*1400,up=Math.random()<.5;
-  for(let i=0;i<n;i++)tone(p,t+i*.1,'sine',f*(up?1:1.25),f*(up?1.25:1),peak,.01,.06);setTimeout(()=>p.disconnect(),(n*.1+.4)*1000)}
-function drip(t,peak){const p=ctx.createStereoPanner();p.pan.value=Math.random()*1.4-.7;p.connect(amb);
-  tone(p,t,'sine',1300+Math.random()*500,2300,peak,.004,.12);setTimeout(()=>p.disconnect(),600)}
-function ambience(dt){
-  if(!W)return;const N=W.N,x=clamp(Math.floor(cam.tx),0,N-1),z=clamp(Math.floor(cam.tz),0,N-1),ground=W.hm[x+N*z];
-  if((ambT-=dt)<0){ambT=1;let n=0;for(const t of W.trees)if(!t.gone&&Math.abs(t.x-cam.tx)<16&&Math.abs(t.z-cam.tz)<16)n++;forest=Math.min(1,n/25);under=cut<ground-1}
-  const high=clamp((ground-W.sea)/30,0,1),t=ctx.currentTime,G=A.ambience;
-  windLevel.gain.setTargetAtTime(G.wind*(under?.15:.5+.5*high),t,1.5);
-  if((birdT-=dt)<0){birdT=1.5+Math.random()*6/(.2+forest);if(!under&&forest>.1)chirp(t,G.birds*forest*.3)}
-  if((dripT-=dt)<0){dripT=1.5+Math.random()*3.5;if(under)drip(t,G.drips*.3)}
+/** Browsers only allow sound after the player touches the page, so this runs on every tap or key until it starts. */
+function unlock() {
+  if (context) {
+    if (context.state === 'suspended' && !document.hidden) context.resume();
+    playMusic();
+    return;
+  }
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return;
+  context = new AudioContextClass();
+  effectsOut = context.createGain();
+  ambienceOut = context.createGain();
+  effectsOut.connect(context.destination);
+  ambienceOut.connect(context.destination);
+  applyVolume();
+  noiseBuffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+  const samples = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  startWind();
+  startMusic();
 }
 
-// called every frame: always empties the event queue, plays it only when sound is running
-function audioFrame(dt){
-  const list=events.splice(0);if(!ctx||ctx.state!=='running')return;
-  const d=camDir(),right=nrm(cross([-d[0],-d[1],-d[2]],[0,1,0])),eye=eyeOf();
-  for(const e of list)play(e,eye,right);
+/**
+ * The track is fetched whole (so the service worker can cache it for offline play) and looped through a media
+ * element, which streams the decoding instead of holding minutes of raw audio in a phone's memory. Phones only
+ * start it from a tap, so playMusic() runs again on every tap until it is playing.
+ */
+function startMusic() {
+  if (music || !SETTINGS.music) return;
+  music = new Audio();
+  music.loop = true;
+  musicGain = context.createGain();
+  context.createMediaElementSource(music).connect(musicGain);
+  musicGain.connect(context.destination);
+  applyVolume();
+  fetch(encodeURI(SETTINGS.music))
+    .then((response) => {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.blob();
+    })
+    .then((blob) => {
+      music.src = URL.createObjectURL(blob);
+      playMusic();
+    })
+    .catch((error) => console.warn('No music:', error.message));
+}
+
+function playMusic() {
+  if (music && music.src && music.paused && volume.music > 0 && !document.hidden) music.play().catch(() => {});
+}
+
+/** Effects and ambience use a squared curve, which suits fine control at low volumes. */
+const curvedLevel = (percent) => (percent / 100) ** 2;
+
+function applyVolume() {
+  if (!context) return;
+  effectsOut.gain.value = curvedLevel(volume.effects);
+  ambienceOut.gain.value = curvedLevel(volume.ambience);
+  if (musicGain) {
+    // music is linear: 25 is a quarter of full volume
+    musicGain.gain.value = volume.music / 100;
+    if (volume.music > 0) playMusic();
+    else music.pause();
+  }
+}
+
+/** Sets the volume of 'music', 'effects' or 'ambience' (0 to 100) and remembers it on the device. */
+function setVolume(kind, percent) {
+  volume[kind] = percent;
+  try {
+    localStorage.setItem(VOLUME_STORAGE_KEY, JSON.stringify(volume));
+  } catch {
+    // not remembered; it still applies now
+  }
+  applyVolume();
+}
+
+// ---- Building blocks: an envelope, a burst of filtered noise, and a tone sliding from one pitch to another ----
+
+/** A gain node into `out` that rises to `peak` over `attack` seconds from time `start`, then dies away over `decay`. */
+function envelope(out, start, peak, attack, decay) {
+  const gain = context.createGain();
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(peak, start + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
+  gain.connect(out);
+  return gain;
+}
+
+/** Noise through a filter of `filterType` at `frequency` with resonance `q`, shaped by an envelope. */
+function burst(out, start, filterType, frequency, q, peak, attack, decay) {
+  const source = context.createBufferSource();
+  const filter = context.createBiquadFilter();
+  source.buffer = noiseBuffer;
+  filter.type = filterType;
+  filter.frequency.value = frequency;
+  filter.Q.value = q;
+  source.connect(filter);
+  filter.connect(envelope(out, start, peak, attack, decay));
+  // a random stretch of the noise, so repeats don't sound identical
+  source.start(start, Math.random() * 1.5, attack + decay + 0.05);
+}
+
+/** An oscillator gliding from `fromHz` to `toHz`, optionally through a band-pass filter [frequency, q]. */
+function tone(out, start, wave, fromHz, toHz, peak, attack, decay, bandPass) {
+  const oscillator = context.createOscillator();
+  oscillator.type = wave;
+  oscillator.frequency.setValueAtTime(fromHz, start);
+  oscillator.frequency.exponentialRampToValueAtTime(toHz, start + attack + decay);
+  let last = oscillator;
+  if (bandPass) {
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = bandPass[0];
+    filter.Q.value = bandPass[1];
+    oscillator.connect(filter);
+    last = filter;
+  }
+  last.connect(envelope(out, start, peak, attack, decay));
+  oscillator.start(start);
+  oscillator.stop(start + attack + decay + 0.05);
+}
+
+// One recipe per event type (sim/events.js emit). Each plays into `out` at time `start` and returns how long it
+// lasts; `pitch` is a small random pitch factor and `kind` the block id or item type involved.
+const RECIPES = {
+  dig(out, start, pitch, kind) {
+    if (HARD_BLOCKS.has(kind)) {
+      // a pick on rock: a bright ring and a knock
+      burst(out, start, 'bandpass', 2600 * pitch, 1.2, 0.6, 0.002, 0.05);
+      tone(out, start, 'triangle', 2300 * pitch, 2100 * pitch, 0.22, 0.002, 0.09);
+      tone(out, start, 'sine', 180 * pitch, 120, 0.3, 0.002, 0.05);
+    } else {
+      // a spade in soil: a dull thud
+      burst(out, start, 'lowpass', 900 * pitch, 0.7, 0.8, 0.004, 0.09);
+      tone(out, start, 'sine', 140 * pitch, 90, 0.25, 0.003, 0.06);
+    }
+    return 0.15;
+  },
+  break(out, start, pitch, kind) {
+    if (HARD_BLOCKS.has(kind)) {
+      // rock giving way, with a few chips flying
+      burst(out, start, 'lowpass', 1400 * pitch, 0.7, 0.7, 0.005, 0.28);
+      for (const delay of [0.03, 0.07, 0.12]) burst(out, start + delay, 'bandpass', 3000 * pitch, 2, 0.2, 0.002, 0.03);
+    } else {
+      burst(out, start, 'lowpass', 600 * pitch, 0.7, 0.8, 0.01, 0.22);
+    }
+    return 0.35;
+  },
+  chop(out, start, pitch) {
+    tone(out, start, 'sine', 200 * pitch, 110, 0.7, 0.002, 0.09);
+    burst(out, start, 'bandpass', 800 * pitch, 2, 0.5, 0.002, 0.04);
+    burst(out, start, 'highpass', 3000, 0.7, 0.15, 0.001, 0.02);
+    return 0.12;
+  },
+  creak(out, start, pitch) {
+    tone(out, start, 'sawtooth', 110 * pitch, 80, 0.25, 0.1, 0.6, [600 * pitch, 6]);
+    return 0.75;
+  },
+  fall(out, start, pitch) {
+    tone(out, start, 'sine', 75 * pitch, 38, 1, 0.005, 0.45);
+    burst(out, start, 'lowpass', 260, 0.7, 0.7, 0.01, 0.6);
+    burst(out, start, 'highpass', 3000, 0.7, 0.25, 0.02, 0.5); // leaves rustling
+    return 0.7;
+  },
+  forage(out, start, pitch) {
+    burst(out, start, 'highpass', 2800 * pitch, 0.7, 0.35, 0.03, 0.18);
+    burst(out, start + 0.12, 'highpass', 3200 * pitch, 0.7, 0.25, 0.03, 0.15);
+    return 0.35;
+  },
+  drop(out, start, pitch, kind) {
+    if (kind === 'logs') {
+      tone(out, start, 'sine', 120 * pitch, 70, 0.7, 0.003, 0.12);
+      burst(out, start, 'lowpass', 500, 0.7, 0.4, 0.003, 0.1);
+    } else if (kind === 'berries') {
+      burst(out, start, 'lowpass', 1500 * pitch, 0.7, 0.3, 0.005, 0.08);
+    } else {
+      tone(out, start, 'sine', 340 * pitch, 200, 0.35, 0.002, 0.05);
+      burst(out, start, 'bandpass', 1800 * pitch, 1.5, 0.4, 0.002, 0.04);
+    }
+    return 0.15;
+  },
+};
+
+/** The number of voices of all effects still sounding. */
+const voicesPlaying = () => Object.values(playing).reduce((total, endTimes) => total + endTimes.length, 0);
+
+/**
+ * Plays one event, unless it is too soon after the last of its kind, too many are sounding (of its kind or in all),
+ * or it is too far away to hear.
+ */
+function play(event, eye, right) {
+  const effect = SETTINGS.effects[event.type];
+  const recipe = RECIPES[event.type];
+  if (!effect || !recipe) return;
+  const now = context.currentTime;
+  if (now - (lastPlayed[event.type] ?? -9) < effect.cooldown) return;
+  for (const type in playing) playing[type] = playing[type].filter((endTime) => endTime > now);
+  if (!playing[event.type]) playing[event.type] = [];
+  const voices = playing[event.type];
+  if (voices.length >= effect.maxVoices) return;
+  if (voicesPlaying() >= SETTINGS.maxVoices) return;
+  const { gain, pan } = placeSound(eye, right, [event.x, event.y, event.z], SETTINGS.hearingDistance);
+  if (gain * effect.volume < 0.02) return;
+
+  lastPlayed[event.type] = now;
+  const level = context.createGain();
+  const panner = context.createStereoPanner();
+  level.gain.value = gain * effect.volume;
+  panner.pan.value = pan;
+  level.connect(panner);
+  panner.connect(effectsOut);
+  const pitch = 1 + (Math.random() * 2 - 1) * SETTINGS.pitchVariation;
+  const duration = recipe(level, now + 0.005, pitch, event.kind);
+  voices.push(now + duration);
+  setTimeout(() => panner.disconnect(), (duration + 0.3) * 1000);
+}
+
+// ---- Ambience ----
+
+/** A looping, low-passed noise whose pitch drifts and which gusts, faded in and out by windLevel. */
+function startWind() {
+  const source = context.createBufferSource();
+  const lowPass = context.createBiquadFilter();
+  const gusts = context.createGain();
+  const pitchDrift = context.createOscillator();
+  const pitchDepth = context.createGain();
+  const gustRate = context.createOscillator();
+  const gustDepth = context.createGain();
+  source.buffer = noiseBuffer;
+  source.loop = true;
+  lowPass.type = 'lowpass';
+  lowPass.frequency.value = 380;
+  lowPass.Q.value = 0.6;
+  // the wind's pitch drifts slowly
+  pitchDrift.frequency.value = 0.06;
+  pitchDepth.gain.value = 220;
+  pitchDrift.connect(pitchDepth);
+  pitchDepth.connect(lowPass.frequency);
+  // and it gusts
+  gusts.gain.value = 0.75;
+  gustRate.frequency.value = 0.11;
+  gustDepth.gain.value = 0.25;
+  gustRate.connect(gustDepth);
+  gustDepth.connect(gusts.gain);
+  windLevel = context.createGain();
+  windLevel.gain.value = 0;
+  source.connect(lowPass);
+  lowPass.connect(gusts);
+  gusts.connect(windLevel);
+  windLevel.connect(ambienceOut);
+  source.start();
+  pitchDrift.start();
+  gustRate.start();
+}
+
+/** A bird call: two to four quick notes, all rising or all falling, somewhere to the left or right. */
+function chirp(start, peak) {
+  const panner = context.createStereoPanner();
+  panner.pan.value = Math.random() * 1.2 - 0.6;
+  panner.connect(ambienceOut);
+  const notes = 2 + ((Math.random() * 3) | 0);
+  const frequency = 2800 + Math.random() * 1400;
+  const rising = Math.random() < 0.5;
+  for (let i = 0; i < notes; i++) {
+    tone(panner, start + i * 0.1, 'sine', frequency * (rising ? 1 : 1.25), frequency * (rising ? 1.25 : 1), peak, 0.01, 0.06);
+  }
+  setTimeout(() => panner.disconnect(), (notes * 0.1 + 0.4) * 1000);
+}
+
+/** A water drip echoing underground. */
+function drip(start, peak) {
+  const panner = context.createStereoPanner();
+  panner.pan.value = Math.random() * 1.4 - 0.7;
+  panner.connect(ambienceOut);
+  tone(panner, start, 'sine', 1300 + Math.random() * 500, 2300, peak, 0.004, 0.12);
+  setTimeout(() => panner.disconnect(), 600);
+}
+
+/** Adjusts the wind and schedules birds and drips for what the camera is looking at. */
+function ambience(dt) {
+  if (!W) return;
+  const N = W.N;
+  const x = clamp(Math.floor(cam.tx), 0, N - 1);
+  const z = clamp(Math.floor(cam.tz), 0, N - 1);
+  const ground = W.hm[x + N * z];
+  secondsToAmbienceCheck -= dt;
+  if (secondsToAmbienceCheck < 0) {
+    // once a second: count the trees nearby, and whether the cut level is below the ground here
+    secondsToAmbienceCheck = 1;
+    let nearbyTrees = 0;
+    for (const tree of W.trees) {
+      if (!tree.gone && Math.abs(tree.x - cam.tx) < 16 && Math.abs(tree.z - cam.tz) < 16) nearbyTrees++;
+    }
+    forestAmount = Math.min(1, nearbyTrees / 25);
+    underground = cut < ground - 1;
+  }
+  const height = clamp((ground - W.sea) / 30, 0, 1);
+  const now = context.currentTime;
+  const levels = SETTINGS.ambience;
+  windLevel.gain.setTargetAtTime(levels.wind * (underground ? 0.15 : 0.5 + 0.5 * height), now, 1.5);
+  secondsToBird -= dt;
+  if (secondsToBird < 0) {
+    secondsToBird = 1.5 + (Math.random() * 6) / (0.2 + forestAmount); // more often in forest
+    if (!underground && forestAmount > 0.1) chirp(now, levels.birds * forestAmount * 0.3);
+  }
+  secondsToDrip -= dt;
+  if (secondsToDrip < 0) {
+    secondsToDrip = 1.5 + Math.random() * 3.5;
+    if (underground) drip(now, levels.drips * 0.3);
+  }
+}
+
+/** Called every frame: always empties the event queue, but plays it only while sound is running. */
+function audioFrame(dt) {
+  const pending = events.splice(0);
+  if (!context || context.state !== 'running') return;
+  const toCamera = camDir();
+  const right = nrm(cross([-toCamera[0], -toCamera[1], -toCamera[2]], [0, 1, 0]));
+  const eye = eyeOf();
+  for (const event of pending) play(event, eye, right);
   ambience(dt);
 }
 
-function initAudio(){
-  for(const ev of['pointerdown','pointerup','touchend','keydown'])addEventListener(ev,unlock,{passive:true});
-  document.addEventListener('visibilitychange',()=>{if(!ctx)return;if(document.hidden){ctx.suspend();music?.pause()}else{ctx.resume();playMusic()}});
-  for(const[k,id]of[['music','mus'],['effects','sfx'],['ambience','amb']]){const r=$(id),l=()=>{$('v-'+id).textContent=r.value};
-    r.value=vol[k];l();r.addEventListener('input',()=>{l();setVolume(k,+r.value)})}
+function initAudio() {
+  for (const eventName of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(eventName, unlock, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!context) return;
+    if (document.hidden) {
+      context.suspend();
+      music?.pause();
+    } else {
+      context.resume();
+      playMusic();
+    }
+  });
+  // the volume sliders in the View sheet
+  for (const [kind, id] of [['music', 'mus'], ['effects', 'sfx'], ['ambience', 'amb']]) {
+    const slider = $(id);
+    const showValue = () => {
+      $('v-' + id).textContent = slider.value;
+    };
+    slider.value = volume[kind];
+    showValue();
+    slider.addEventListener('input', () => {
+      showValue();
+      setVolume(kind, +slider.value);
+    });
+  }
 }
-export{initAudio,audioFrame,setVolume};
+
+export { initAudio, audioFrame, setVolume };

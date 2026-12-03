@@ -1,44 +1,199 @@
-import{done}from'../game/crew.js';
-import{K,W,cits,follow,sel,set,tool}from'../game/state.js';
-import{lineV}from'../render/gl.js';
-import{boxLines,rebuildDes}from'../render/overlays.js';
-import{treeBox}from'../render/pick.js';
-import{CAP,ITEMS,slotType}from'../sim/items.js';
-import{isBad,setDes}from'../sim/jobs.js';
-import{walkable}from'../sim/path.js';
-import{$}from'./dom.js';
-import{activity,setFollow,status}from'./status.js';
-import{TOOLINFO,setTool}from'./tools.js';
-import{NAMES,minable}from'../world/blocks.js';
-import{TK}from'../world/gen.js';
-// the top card: tool banner while a tool is active, otherwise the inspector
-const X_SVG='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-function nearest(x,z){let b=null,bd=1e9;for(const c of cits){const d=Math.hypot(c.c[0]-x,c.c[2]-z)+(c.job&&c.job.type!=='wander'?20:0);if(d<bd){bd=d;b=c}}return b}
-function renderCard(extra){
-  const el=$('card');el.replaceChildren();
-  const head=document.createElement('div');head.className='chead';const txt=document.createElement('div'),b=document.createElement('b'),sp=document.createElement('span');txt.append(b,sp);
-  const x=document.createElement('button');x.className='x';x.setAttribute('aria-label','Close');x.innerHTML=X_SVG;head.append(txt,x);el.append(head);
-  let row=null;const act=(label,fn,pri=true)=>{if(!row){row=document.createElement('div');row.className='acts';el.append(row)}
-    const bt=document.createElement('button');if(pri)bt.className='pri';bt.textContent=label;bt.onclick=fn;row.append(bt)};
-  if(tool!=='inspect'){const T=TOOLINFO[tool];el.classList.add('banner');b.textContent=T.name;sp.textContent=extra||T.hint()+'. Two fingers move the camera.';
-    x.onclick=()=>setTool('inspect');el.hidden=false;return}
-  el.classList.remove('banner');x.onclick=()=>{set.sel(null);renderCard()};
-  const s=sel;if(!s){el.hidden=true;return}el.hidden=false;
-  if(s.type==='cit'){const c=s.c;b.textContent=c.name;sp.textContent=activity(c)+(c.carry?` · carrying ${ITEMS[c.carry.type].name.toLowerCase()}`:'');lineV.n=0;
-    act(follow===c?'Stop following':'Follow',()=>{setFollow(follow===c?null:c);renderCard()});return}
-  if(s.type==='bush'){const bu=s.b;b.textContent='Berry bush';sp.textContent=(bu.ripe?'Ripe, ready to pick':`Regrowing, ripe in about ${Math.max(1,Math.ceil(bu.regrow-W.time))} s`)+(bu.mark?' · in a forage area':'')+' · yields berries';
-    boxLines(lineV,[bu.x,bu.y,bu.z],[bu.x+1,bu.y+.86,bu.z+1]);
-    act(bu.mark?'Stop foraging':'Forage',()=>{bu.mark=!bu.mark;if(!bu.mark)bu.claim=null;W.bushDirty=true;for(const c of cits)c.scan=c.miss=0;status();renderCard()});return}
-  if(s.type==='tree'){const t=s.t,k=TK[t.kind];b.textContent=k.name+' tree';sp.textContent=`x ${t.x} · z ${t.z} · yields logs`;
-    const[mn,mx]=treeBox(t);boxLines(lineV,mn,mx);
-    act(t.mark?'Cancel felling':'Fell tree',()=>{t.mark=!t.mark;if(!t.mark)t.claim=null;for(const c of cits)c.scan=c.miss=0;status();renderCard()});return}
-  const rel=s.y-W.sea,k=K(s.x,s.y+1,s.z),sl=W.slots.get(k),loose=W.itemAt.get(k),i=K(s.x,s.y,s.z);
-  b.textContent=NAMES[s.b]+(W.des[i]?' · marked to dig':'');
-  sp.textContent=`x ${s.x} · z ${s.z} · level ${s.y} (${rel>=0?'+':''}${rel} vs water)`+(sl?` · stockpile: ${sl.items.length?`${sl.items.length} of ${CAP[slotType(sl)]} ${ITEMS[slotType(sl)].name.toLowerCase()} piles`:'empty'}`:'')+(loose?` · ${loose.length} loose item${loose.length>1?'s':''}`:'');
-  boxLines(lineV,[s.x-.02,s.y-.02,s.z-.02],[s.x+1.02,s.y+1.02,s.z+1.02]);
-  if(walkable(W,s.x,s.y+1,s.z)){const who=follow||nearest(s.x,s.z);if(who)act(`Send ${who.name}`,()=>{who.moves.push([s.x,s.y+1,s.z]);if(who.job&&who.job.type==='wander')done(who);who.scan=0;status()})}
-  if(W.des[i]&&isBad(W,i)&&!(W.force&&W.force.has(i))){b.textContent=NAMES[s.b]+' · kept as a step';act('Dig anyway',()=>{(W.force||(W.force=new Set())).add(i);W.bad.delete(i);for(const c of cits)c.scan=c.miss=0;status();renderCard()})}
-  if(minable(s.b))act(W.des[i]?'Cancel dig':'Dig block',()=>{setDes(W,i,!W.des[i]);for(const c of cits)c.scan=c.miss=0;rebuildDes();status();renderCard()},!W.des[i]);
+// The top card: a banner explaining the active tool, or else the inspector for whatever is selected (a person, bush,
+// tree or block), with buttons for what can be done with it.
+import { done } from '../game/crew.js';
+import { K, W, cits, follow, sel, set, tool } from '../game/state.js';
+import { lineV } from '../render/gl.js';
+import { boxLines, rebuildDes } from '../render/overlays.js';
+import { treeBox } from '../render/pick.js';
+import { CAP, ITEMS, slotType } from '../sim/items.js';
+import { isBad, setDes } from '../sim/jobs.js';
+import { walkable } from '../sim/path.js';
+import { NAMES, minable } from '../world/blocks.js';
+import { TK } from '../world/gen.js';
+import { $ } from './dom.js';
+import { activity, setFollow, status } from './status.js';
+import { TOOLINFO, setTool } from './tools.js';
+
+const CLOSE_ICON =
+  '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+// When choosing who to send somewhere, someone busy counts as this many blocks further away.
+const BUSY_PENALTY = 20;
+
+const itemName = (type) => ITEMS[type].name.toLowerCase();
+
+/** The person to send to (x, z): the nearest one, preferring people who are idle or wandering. */
+function nearest(x, z) {
+  let best = null;
+  let bestDistance = 1e9;
+  for (const person of cits) {
+    const busy = person.job && person.job.type !== 'wander';
+    const distance = Math.hypot(person.c[0] - x, person.c[2] - z) + (busy ? BUSY_PENALTY : 0);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = person;
+    }
+  }
+  return best;
 }
 
-export{nearest,renderCard};
+/** After a player order, everyone looks for work again straight away instead of waiting out their back-off. */
+function rescanEveryone() {
+  for (const person of cits) person.scan = person.miss = 0;
+}
+
+/** Redraws the card. `extraHint` replaces the tool banner's hint (used for messages while dragging). */
+function renderCard(extraHint) {
+  const card = $('card');
+  card.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'chead';
+  const text = document.createElement('div');
+  const title = document.createElement('b');
+  const detail = document.createElement('span');
+  text.append(title, detail);
+  const closeButton = document.createElement('button');
+  closeButton.className = 'x';
+  closeButton.setAttribute('aria-label', 'Close');
+  closeButton.innerHTML = CLOSE_ICON;
+  head.append(text, closeButton);
+  card.append(head);
+
+  // action buttons go in one row under the heading, made when the first is added
+  let actionRow = null;
+  function addAction(label, onClick, primary = true) {
+    if (!actionRow) {
+      actionRow = document.createElement('div');
+      actionRow.className = 'acts';
+      card.append(actionRow);
+    }
+    const button = document.createElement('button');
+    if (primary) button.className = 'pri';
+    button.textContent = label;
+    button.onclick = onClick;
+    actionRow.append(button);
+  }
+
+  if (tool !== 'inspect') {
+    const info = TOOLINFO[tool];
+    card.classList.add('banner');
+    title.textContent = info.name;
+    detail.textContent = extraHint || info.hint() + '. Two fingers move the camera.';
+    closeButton.onclick = () => setTool('inspect');
+    card.hidden = false;
+    return;
+  }
+
+  card.classList.remove('banner');
+  closeButton.onclick = () => {
+    set.sel(null);
+    renderCard();
+  };
+  if (!sel) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  const view = { title, detail, addAction };
+  if (sel.type === 'cit') showPerson(sel.c, view);
+  else if (sel.type === 'bush') showBush(sel.b, view);
+  else if (sel.type === 'tree') showTree(sel.t, view);
+  else showBlock(sel, view);
+}
+
+function showPerson(person, { title, detail, addAction }) {
+  title.textContent = person.name;
+  detail.textContent = activity(person) + (person.carry ? ` · carrying ${itemName(person.carry.type)}` : '');
+  lineV.n = 0; // no selection box: the follow ring marks people
+  addAction(follow === person ? 'Stop following' : 'Follow', () => {
+    setFollow(follow === person ? null : person);
+    renderCard();
+  });
+}
+
+function showBush(bush, { title, detail, addAction }) {
+  title.textContent = 'Berry bush';
+  const ripeness = bush.ripe ? 'Ripe, ready to pick' : `Regrowing, ripe in about ${Math.max(1, Math.ceil(bush.regrow - W.time))} s`;
+  detail.textContent = ripeness + (bush.mark ? ' · in a forage area' : '') + ' · yields berries';
+  boxLines(lineV, [bush.x, bush.y, bush.z], [bush.x + 1, bush.y + 0.86, bush.z + 1]);
+  addAction(bush.mark ? 'Stop foraging' : 'Forage', () => {
+    bush.mark = !bush.mark;
+    if (!bush.mark) bush.claim = null;
+    W.bushDirty = true;
+    rescanEveryone();
+    status();
+    renderCard();
+  });
+}
+
+function showTree(tree, { title, detail, addAction }) {
+  title.textContent = TK[tree.kind].name + ' tree';
+  detail.textContent = `x ${tree.x} · z ${tree.z} · yields logs`;
+  const [low, high] = treeBox(tree);
+  boxLines(lineV, low, high);
+  addAction(tree.mark ? 'Cancel felling' : 'Fell tree', () => {
+    tree.mark = !tree.mark;
+    if (!tree.mark) tree.claim = null;
+    rescanEveryone();
+    status();
+    renderCard();
+  });
+}
+
+/** A block: where it is, what lies on it, and Send, Dig anyway and Dig or Cancel dig buttons where they apply. */
+function showBlock(block, { title, detail, addAction }) {
+  const { x, y, z } = block;
+  const aboveWater = y - W.sea;
+  const above = K(x, y + 1, z); // the cell on top, where stockpiles and items are
+  const slot = W.slots.get(above);
+  const loose = W.itemAt.get(above);
+  const cell = K(x, y, z);
+
+  title.textContent = NAMES[block.b] + (W.des[cell] ? ' · marked to dig' : '');
+  let text = `x ${x} · z ${z} · level ${y} (${aboveWater >= 0 ? '+' : ''}${aboveWater} vs water)`;
+  if (slot) {
+    const contents = slot.items.length ? `${slot.items.length} of ${CAP[slotType(slot)]} ${itemName(slotType(slot))} piles` : 'empty';
+    text += ` · stockpile: ${contents}`;
+  }
+  if (loose) text += ` · ${loose.length} loose item${loose.length > 1 ? 's' : ''}`;
+  detail.textContent = text;
+  boxLines(lineV, [x - 0.02, y - 0.02, z - 0.02], [x + 1.02, y + 1.02, z + 1.02]);
+
+  if (walkable(W, x, y + 1, z)) {
+    const who = follow || nearest(x, z);
+    if (who) {
+      addAction(`Send ${who.name}`, () => {
+        who.moves.push([x, y + 1, z]);
+        if (who.job && who.job.type === 'wander') done(who);
+        who.scan = 0;
+        status();
+      });
+    }
+  }
+  const keptAsStep = W.des[cell] && isBad(W, cell) && !(W.force && W.force.has(cell));
+  if (keptAsStep) {
+    title.textContent = NAMES[block.b] + ' · kept as a step';
+    addAction('Dig anyway', () => {
+      if (!W.force) W.force = new Set();
+      W.force.add(cell);
+      W.bad.delete(cell);
+      rescanEveryone();
+      status();
+      renderCard();
+    });
+  }
+  if (minable(block.b)) {
+    addAction(
+      W.des[cell] ? 'Cancel dig' : 'Dig block',
+      () => {
+        setDes(W, cell, !W.des[cell]);
+        rescanEveryone();
+        rebuildDes();
+        status();
+        renderCard();
+      },
+      !W.des[cell],
+    );
+  }
+}
+
+export { nearest, renderCard };

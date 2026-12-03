@@ -1,38 +1,146 @@
-import{cut,drag,set,tool}from'../game/state.js';
-import{setCut}from'../game/world.js';
-import{cam,pan,rotate,zoom}from'../render/camera.js';
-import{cv,prevF,prevV}from'../render/gl.js';
-import{pick}from'../render/pick.js';
-import{renderCard}from'./card.js';
-import{closeSheets,openSheet}from'./sheets.js';
-import{applyRegion,preview,setTool}from'./tools.js';
-// input: one finger orbits, or draws a region while a tool is active; two fingers pan, pinch-zoom and twist
-const ptrs=new Map();let gest=null;
-const two=()=>{const a=[...ptrs.values()];return{c:[(a[0].x+a[1].x)/2,(a[0].y+a[1].y)/2],s:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),ang:Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x)}};
-const keys=new Set();
-function initInput(){
-cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button,mod:e.shiftKey||e.ctrlKey||e.altKey});
-  if(ptrs.size===1){gest={x:e.clientX,y:e.clientY,t:performance.now(),moved:false};
-    if(openSheet&&openSheet!=='view')closeSheets();
-    if(tool!=='inspect'&&e.button===0&&!e.shiftKey&&!e.ctrlKey&&!e.altKey){const h=pick(e.clientX,e.clientY,false);if(h&&h.type==='block'){set.drag({a:h,b:h});preview()}}}
-  else{gest=null;if(drag){set.drag(null);prevV.n=prevF.n=0;renderCard()}}});
-cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;
-  if(ptrs.size===1){if(gest&&Math.hypot(e.clientX-gest.x,e.clientY-gest.y)>6)gest.moved=true;
-    if(drag){const h=pick(e.clientX,e.clientY,false);if(h&&h.type==='block'&&(h.x!==drag.b.x||h.z!==drag.b.z||h.y!==drag.b.y)){drag.b=h;preview()}}
-    else if(p.b===1||p.b===2||p.mod)pan(e.clientX-p.x,e.clientY-p.y);else rotate(e.clientX-p.x,e.clientY-p.y);
-    p.x=e.clientX;p.y=e.clientY}
-  else{const g0=two();p.x=e.clientX;p.y=e.clientY;const g1=two();if(g0.s>0&&g1.s>0)zoom(g0.s/g1.s);pan(g1.c[0]-g0.c[0],g1.c[1]-g0.c[1]);
-    let da=g1.ang-g0.ang;da=Math.atan2(Math.sin(da),Math.cos(da));cam.yaw+=da}});
-const up=e=>{if(ptrs.size===1&&e.type==='pointerup'){
-    if(drag){applyRegion(drag.a,drag.b);set.drag(null);prevV.n=prevF.n=0;renderCard()}
-    else if(gest&&!gest.moved&&performance.now()-gest.t<500&&tool==='inspect'){set.sel(pick(e.clientX,e.clientY,true));renderCard()}}
-  ptrs.delete(e.pointerId);gest=null};
-cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
-cv.addEventListener('contextmenu',e=>e.preventDefault());
-cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.0012))},{passive:false});
-addEventListener('keydown',e=>{if(e.target.closest('input,select'))return;const k=e.key.toLowerCase();
-  if(k===','||k==='<'){setCut(cut-1);return}if(k==='.'||k==='>'){setCut(cut+1);return}if(k==='escape'){setTool('inspect');closeSheets();return}keys.add(k)});
-addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));addEventListener('blur',()=>keys.clear());
+// Touch, mouse and keyboard input on the canvas. One finger orbits, or draws a region while a tool is active; two
+// fingers pan, pinch-zoom and twist. A mouse pans with the middle or right button, or with Shift, Ctrl or Alt held.
+import { cut, drag, set, tool } from '../game/state.js';
+import { setCut } from '../game/world.js';
+import { cam, pan, rotate, zoom } from '../render/camera.js';
+import { cv, prevF, prevV } from '../render/gl.js';
+import { pick } from '../render/pick.js';
+import { renderCard } from './card.js';
+import { closeSheets, openSheet } from './sheets.js';
+import { applyRegion, preview, setTool } from './tools.js';
+
+// A press counts as a tap (select) if it moves less than this many pixels and lasts less than TAP_MS.
+const TAP_SLOP = 6;
+const TAP_MS = 500;
+
+/** The pointers currently down: id -> { x, y, b (button), mod (a modifier key held) }. */
+const pointers = new Map();
+/** The one-finger press in progress, to tell a tap from a drag: { x, y, t (start time), moved }. */
+let gesture = null;
+/** The keys held down (lower case), read every frame by frame.js. */
+const keys = new Set();
+
+/** The two pointers' centre, spread and angle. */
+function twoFingers() {
+  const [first, second] = [...pointers.values()];
+  return {
+    c: [(first.x + second.x) / 2, (first.y + second.y) / 2],
+    s: Math.hypot(first.x - second.x, first.y - second.y),
+    ang: Math.atan2(second.y - first.y, second.x - first.x),
+  };
 }
 
-export{keys,initInput};
+function cancelDrag() {
+  set.drag(null);
+  prevV.n = prevF.n = 0;
+  renderCard();
+}
+
+function onPointerDown(event) {
+  cv.setPointerCapture(event.pointerId);
+  const modifier = event.shiftKey || event.ctrlKey || event.altKey;
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, b: event.button, mod: modifier });
+  if (pointers.size === 1) {
+    gesture = { x: event.clientX, y: event.clientY, t: performance.now(), moved: false };
+    // touching the map closes the sheet over it, except View, which is for adjusting while looking
+    if (openSheet && openSheet !== 'view') closeSheets();
+    if (tool !== 'inspect' && event.button === 0 && !modifier) {
+      const hit = pick(event.clientX, event.clientY, false);
+      if (hit && hit.type === 'block') {
+        set.drag({ a: hit, b: hit });
+        preview();
+      }
+    }
+  } else {
+    // a second finger turns the gesture into a camera move, and drops any region being drawn
+    gesture = null;
+    if (drag) cancelDrag();
+  }
+}
+
+function onPointerMove(event) {
+  const pointer = pointers.get(event.pointerId);
+  if (!pointer) return;
+  if (pointers.size === 1) {
+    if (gesture && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > TAP_SLOP) gesture.moved = true;
+    if (drag) {
+      const hit = pick(event.clientX, event.clientY, false);
+      const movedToNewBlock = hit && hit.type === 'block' && (hit.x !== drag.b.x || hit.z !== drag.b.z || hit.y !== drag.b.y);
+      if (movedToNewBlock) {
+        drag.b = hit;
+        preview();
+      }
+    } else if (pointer.b === 1 || pointer.b === 2 || pointer.mod) {
+      pan(event.clientX - pointer.x, event.clientY - pointer.y);
+    } else {
+      rotate(event.clientX - pointer.x, event.clientY - pointer.y);
+    }
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    return;
+  }
+  const before = twoFingers();
+  pointer.x = event.clientX;
+  pointer.y = event.clientY;
+  const after = twoFingers();
+  if (before.s > 0 && after.s > 0) zoom(before.s / after.s);
+  pan(after.c[0] - before.c[0], after.c[1] - before.c[1]);
+  let twist = after.ang - before.ang;
+  twist = Math.atan2(Math.sin(twist), Math.cos(twist)); // the shortest way round
+  cam.yaw += twist;
+}
+
+function onPointerUp(event) {
+  if (pointers.size === 1 && event.type === 'pointerup') {
+    if (drag) {
+      applyRegion(drag.a, drag.b);
+      cancelDrag();
+    } else if (gesture && !gesture.moved && performance.now() - gesture.t < TAP_MS && tool === 'inspect') {
+      set.sel(pick(event.clientX, event.clientY, true));
+      renderCard();
+    }
+  }
+  pointers.delete(event.pointerId);
+  gesture = null;
+}
+
+/** Desktop keys: , and . move the cut level, Escape drops the tool and closes sheets; others are held for frame.js. */
+function onKeyDown(event) {
+  if (event.target.closest('input,select')) return;
+  const key = event.key.toLowerCase();
+  if (key === ',' || key === '<') {
+    setCut(cut - 1);
+    return;
+  }
+  if (key === '.' || key === '>') {
+    setCut(cut + 1);
+    return;
+  }
+  if (key === 'escape') {
+    setTool('inspect');
+    closeSheets();
+    return;
+  }
+  keys.add(key);
+}
+
+function initInput() {
+  cv.addEventListener('pointerdown', onPointerDown);
+  cv.addEventListener('pointermove', onPointerMove);
+  cv.addEventListener('pointerup', onPointerUp);
+  cv.addEventListener('pointercancel', onPointerUp);
+  cv.addEventListener('contextmenu', (event) => event.preventDefault());
+  cv.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      zoom(Math.exp(event.deltaY * 0.0012));
+    },
+    { passive: false },
+  );
+  addEventListener('keydown', onKeyDown);
+  addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
+  addEventListener('blur', () => keys.clear());
+}
+
+export { keys, initInput };
