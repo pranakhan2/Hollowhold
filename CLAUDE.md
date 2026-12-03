@@ -34,6 +34,10 @@ Modules use minified-style dense lines, as the prototype did; keep that style wh
   `game/state.js`. Other modules import and read them directly (ES live bindings), but must change them
   through `set.<name>(value)`, because imported bindings are read-only. Module-private state (camera, chunks,
   open sheet) is changed only inside its own module.
+- **Sound:** the crew code calls `emit(type, x, y, z, kind)` (`game/events.js`); `audio/audio.js` drains that queue
+  each frame and synthesises every sound with Web Audio, so there are no audio files. To add a sound, emit a new
+  event, add a recipe in `RECIPES` and an entry in `config/audio.json` (`tests/audio.test.mjs` checks they match).
+  Sound starts on the first tap (browsers require it) and pauses when the page is hidden.
 - `window.__lab` (in `start.js`) is a debug hook for poking at the game from the console or a browser test.
 
 ## Config

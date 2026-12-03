@@ -53,3 +53,18 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
 
 - `ghostOpacity`: how visible the terrain above the cut level is, from 0 to 1.
 - `maxPixelRatio`: the most screen pixels drawn per CSS pixel. 2 is sharp; 1 is faster on a weak phone.
+
+## audio.json
+
+All sounds are made in code, so there are no sound files. The player's own volume choices are saved on the device
+and override `effectsVolume` and `ambienceVolume`, which only set the starting values (0 to 100).
+
+- `hearingDistance`: how far from the camera, in blocks, a sound stays at full volume. Smaller makes the crew quieter
+  when you zoom out.
+- `pitchVariation`: random pitch change per sound (0.08 = up to 8%), so repeats don't sound mechanical.
+- `maxVoices`: the most effects playing at once.
+- `effects`: one entry per event: `dig` (each tool strike), `break` (block dug out), `chop` (axe strike), `creak`
+  (tree starts to fall), `fall` (tree lands), `forage` (berries picked), `drop` (item set down). `volume` is 0 to 1,
+  `cooldown` is the shortest gap in seconds between two of that sound, `maxVoices` is how many can overlap.
+- `ambience`: loudness of the wind, the birds (more near forest) and the drips (only when the cut level is
+  underground), each 0 to 1.

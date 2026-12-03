@@ -1,0 +1,17 @@
+{
+  "effectsVolume": 70,
+  "ambienceVolume": 50,
+  "hearingDistance": 30,
+  "pitchVariation": 0.08,
+  "maxVoices": 10,
+  "effects": {
+    "dig":    { "volume": 0.45, "cooldown": 0.06, "maxVoices": 3 },
+    "break":  { "volume": 0.5,  "cooldown": 0.08, "maxVoices": 2 },
+    "chop":   { "volume": 0.6,  "cooldown": 0.06, "maxVoices": 3 },
+    "creak":  { "volume": 0.35, "cooldown": 0.5,  "maxVoices": 1 },
+    "fall":   { "volume": 0.9,  "cooldown": 0.2,  "maxVoices": 2 },
+    "forage": { "volume": 0.4,  "cooldown": 0.1,  "maxVoices": 2 },
+    "drop":   { "volume": 0.4,  "cooldown": 0.08, "maxVoices": 2 }
+  },
+  "ambience": { "wind": 0.5, "birds": 0.35, "drips": 0.3 }
+}

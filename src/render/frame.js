@@ -1,4 +1,5 @@
 // The render loop.
+import{audioFrame}from'../audio/audio.js';
 import{CFG}from'../config.js';
 import{SCALE,update}from'../game/crew.js';
 import{W,cits,cut,drag,follow,sel,speed,tool,vis}from'../game/state.js';
@@ -33,6 +34,7 @@ function frame(nowMs){
   if(keys.size){const s=8;if(keys.has('w')||keys.has('arrowup'))pan(0,s);if(keys.has('s')||keys.has('arrowdown'))pan(0,-s);if(keys.has('a')||keys.has('arrowleft'))pan(s,0);if(keys.has('d')||keys.has('arrowright'))pan(-s,0);
     if(keys.has('q'))cam.yaw+=.03;if(keys.has('e'))cam.yaw-=.03;if(keys.has('=')||keys.has('+'))zoom(.97);if(keys.has('-'))zoom(1.03)}
   for(let i=0;i<speed;i++)update(dt,nowMs);
+  audioFrame(dt);
   if(follow){const k=Math.min(1,dt*4);cam.tx+=(follow.px-cam.tx)*k;cam.tz+=(follow.pz-cam.tz)*k;cam.ty+=(follow.py+.8-cam.ty)*k}
   else if(W){const g=groundAt(cam.tx,cam.tz);cam.ty+=(g-cam.ty)*Math.min(1,dt*(g>cam.ty?10:5));
     const N=W.N,x=clamp(Math.floor(cam.tx),0,N-1),z=clamp(Math.floor(cam.tz),0,N-1);let y=Math.min(cut,H-1);while(y>0&&!OP[W.vox[x+N*(z+N*y)]])y--;if(cam.ty<y+1.05)cam.ty=y+1.05}

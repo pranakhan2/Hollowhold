@@ -1,5 +1,6 @@
 // Citizens: spawning, choosing jobs, walking and working.
 import{CFG}from'../config.js';
+import{emit,struck}from'./events.js';
 import{K,W,cits,msgT,sel,set}from'./state.js';
 import{HAIRS,humanGeo}from'../models.js';
 import{markDirty}from'../render/chunks.js';
@@ -66,16 +67,16 @@ function arrive(c){const j=c.job;c.path=null;
   else if(j.type==='fell'){if(j.t.gone||!j.t.mark)return release(c),done(c);c.mode='work';c.act=0;c.dur=WORK.fellSeconds;faceTo(c,j.t.x,j.t.z)}
   else if(j.type==='forage'){if(j.b.gone||!j.b.ripe||!j.b.mark)return release(c),done(c);c.mode='work';c.act=0;c.dur=WORK.forageSeconds;faceTo(c,j.b.x,j.b.z)}
   else if(j.type==='pick'){j.it.res=false;unplace(W,j.it);c.carry=j.it;done(c)}
-  else if(j.type==='drop'){const it=c.carry;c.carry=null;releaseSlot(j.sl);it.x=c.c[0];it.y=c.c[1];it.z=c.c[2];placeAt(W,it);done(c)}
+  else if(j.type==='drop'){const it=c.carry;c.carry=null;releaseSlot(j.sl);it.x=c.c[0];it.y=c.c[1];it.z=c.c[2];placeAt(W,it);emit('drop',it.x,it.y,it.z,it.type);done(c)}
   else done(c)}
 function fellDone(t){
-  t.gone=true;t.mark=false;t.claim=null;W.tgrid[t.x+W.N*t.z]=0;
+  t.gone=true;t.mark=false;t.claim=null;W.tgrid[t.x+W.N*t.z]=0;emit('fall',t.x,t.y,t.z);
   let lx=Math.round(t.x+Math.sin(t.fd)*3*t.s),lz=Math.round(t.z+Math.cos(t.fd)*3*t.s);
   if(lx<0||lz<0||lx>=W.N||lz>=W.N||W.hm[lx+W.N*lz]<W.sea||treeAt(W,lx,lz)){lx=t.x;lz=t.z}
   const it=addItem(W,'logs',lx,W.hm[lx+W.N*lz]+1,lz);it.rot=t.fd+Math.PI/2;
   computeShade(W);markDirty(t.x,t.z,6);if(sel&&sel.t===t){set.sel(null);renderCard()}
 }
-function finishDig(j){const[x,y,z]=j.b;dig(W,x,y,z);markDirty(x,z,1);rebuildDes();rebuildSlots();
+function finishDig(j){const[x,y,z]=j.b;emit('break',x,y,z,W.vox[j.i]);dig(W,x,y,z);markDirty(x,z,1);rebuildDes();rebuildSlots();
   if(sel&&sel.type==='block'&&sel.x===x&&sel.y===y&&sel.z===z){set.sel(null);renderCard()}}
 function step(c,dt,now){
   if(c.mode==='walk'){
@@ -88,16 +89,17 @@ function step(c,dt,now){
       if(c.job.type==='wander'&&(c.moves.length||W.desSet.size))done(c);
       else if(c.pi>=c.path.length)arrive(c)}
   }else if(c.mode==='work'){
-    const j=c.job,p=(c.act%.85)/.85;
+    const j=c.job,p=(c.act%.85)/.85,a0=c.act;
     if(j.type==='mine'){if(!W.des[j.i])return done(c);
       const top=j.i+W.N*W.N,occ=cits.find(o=>o!==c&&K(...o.c)===top);c.act=occ?Math.min(c.act,c.dur*.95):c.act+dt;
       if(occ){c.wait=(c.wait||0)+dt;if(occ.mode==='idle'||occ.job?.type==='wander')stepAside(occ);if(c.wait>JOBS.giveUpSeconds){c.wait=0;release(c);c.scan=now+1500;return done(c)}}else c.wait=0;
+      if(struck(a0,c.act))emit('dig',j.b[0],j.b[1],j.b[2],W.vox[j.i]);
       if(c.act>=c.dur){if(!(W.force&&W.force.has(j.i))&&!safeDig(W,c.c,j.b)){(W.bad||(W.bad=new Map())).set(j.i,now);release(c);return done(c)}finishDig(j);done(c)}}
     else if(j.type==='forage'){c.act+=dt;const b=j.b;if(b.gone||!b.ripe||!b.mark){release(c);return done(c)}
-      if(c.act>=c.dur){b.ripe=false;b.regrow=W.time+REGROW;addItem(W,'berries',b.x,b.y,b.z);W.bushDirty=true;release(c);done(c)}}
+      if(c.act>=c.dur){b.ripe=false;b.regrow=W.time+REGROW;addItem(W,'berries',b.x,b.y,b.z);emit('forage',b.x,b.y,b.z);W.bushDirty=true;release(c);done(c)}}
     else{c.act+=dt;const t=j.t;if(!t.mark){t.tilt=0;release(c);return done(c)}
-      t.fd=Math.atan2(t.x-c.c[0],t.z-c.c[2]);t.tilt=p>.72?.045*Math.sin((p-.72)/.28*Math.PI):0;
-      if(c.act>=c.dur){t.state=1;t.ft=0;t.tilt=0;done(c)}}
+      if(struck(a0,c.act))emit('chop',t.x,t.y,t.z);t.fd=Math.atan2(t.x-c.c[0],t.z-c.c[2]);t.tilt=p>.72?.045*Math.sin((p-.72)/.28*Math.PI):0;
+      if(c.act>=c.dur){t.state=1;t.ft=0;t.tilt=0;emit('creak',t.x,t.y,t.z);done(c)}}
   }else if(!think(c,now)){
     c.idle+=dt;if(c.idle>5){c.idle=Math.random()*2;const r=Math.random;for(let k=0;k<12;k++){const x=c.c[0]+(r()*13|0)-6,z=c.c[2]+(r()*13|0)-6;if(x<0||z<0||x>=W.N||z>=W.N)continue;const y=W.hm[x+W.N*z]+1;
       if(Math.abs(y-c.c[1])<5&&standable(W,x,y,z)){const res=search(W,c.c,(a,b,e)=>a===x&&b===y&&e===z,[x,y,z],3000);if(res){go(c,{type:'wander'},res);break}}}}
