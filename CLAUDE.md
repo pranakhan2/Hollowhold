@@ -78,6 +78,47 @@ prepared meals) are placeholders.
   checks against visible solid blocks. The focus point follows the ground (`groundAt`) and is never allowed below
   the ground directly beneath it; that was the cause of the camera ending up inside hills.
 
+## How the crew and tools behave
+
+- **Crew:** four human citizens with first names, one of six hairstyles (`HAIRS`) and random skin, hair and clothing
+  colours. They still hold an axe or pick in their hands.
+- **Job order per person (`think`):** move orders from the player, then delivering what they carry, then the nearest
+  unclaimed dig, fell or forage job, then hauling loose items to a stockpile, then wandering. Big digs are split into
+  strips (`W.part`, `W.owner`), one per person, so the crew spreads out.
+- **Dig** goes down N blocks (1, 2, 3 or 5) from the top of each column, or from the cut level when the cut is
+  lowered. To cut a tunnel, lower the cut and dig at depth 1. **Flatten** clears everything above the level where the
+  drag started. One tap marks a single block.
+- **Fell:** trees come down in one piece and leave logs. **Forage:** marked bushes stay marked, so the crew comes back
+  to each bush when it ripens again (`REGROW` 90 s; picking takes 1.6 s and gives one basket of berries).
+- **Drops:** stone gives a stone item half the time, ore always drops, dirt, sand, grass and clay drop nothing. Stone
+  is drawn as brick layers, logs as criss-cross piles, ore as heaps.
+- **UI:** opening World, Jobs or Zones turns off the active tool; View can stay open while working. With someone
+  followed, tapping a block offers to send them there; otherwise the nearest free person goes.
+
+## Known problems and limits
+
+- Rivers are carved down to water level, not run downhill, so some stop dead at the foot of a mountain. All water
+  shares one level, so raising it floods everywhere at once.
+- Water doesn't flow and blocks don't fall: dig beside a lake and the water stays put; undercut blocks float.
+- With one block of headroom, heads clip through the ceiling at tunnel mouths.
+- Tapping a block under water selects the water; the selection box is hard to see when zoomed far out.
+- Ghost view: water above the cut is left out, and trees, bushes and items above the cut are hidden rather than ghosted.
+- Tree canopies have three times the triangles and read the texture three times per pixel. If dense forest stutters
+  on a phone, drop the outer leaf shell on distant trees first. Up close the shells look faceted.
+- Camera: in very tight spots (looking at a cliff face from the cliff side) it can end up close to the ground. The
+  focus point rises and falls with the ground while panning; stiffen the smoothing if it feels floaty.
+- Size 192 takes about twice as long to generate as 128 (around 1 s in Node on a Mac, more on a phone), and moving the
+  cut level redraws more terrain.
+- With water level 25, below the terrain base of 30, only about 4% of a map is water. 28 to 30 gives more lakes.
+- `window.__lab` is a debug hook for browser tests, but those tests were never added to the repo; only the Node tests
+  exist. The prototype was checked in a headless browser by hand.
+
+## Tuning values
+
+`TREE_KY` (.78) and `TREE_KX` (.74) scale tree height and canopy width. Ghost terrain opacity is `.32` (the `uAlpha`
+before `ghosts()` in the render loop). `REGROW` sets berry regrowth. `DIG_T` sets dig time per block. `TK` holds the
+wood yield per tree kind.
+
 ## Conventions
 
 - Plain modern JavaScript, no frameworks, no runtime dependencies, no bundler unless there is a clear reason.
@@ -95,3 +136,20 @@ prepared meals) are placeholders.
 4. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
    inward, with the same safety check as digging) and whether rooms need two-block headroom.
 5. Water flow, falling unsupported blocks, saving and loading, more citizens and skills.
+
+**Decisions still open**
+
+- Headroom: one block (current; one-level digs make tunnels) or two (no head clipping, but every tunnel and room
+  needs two levels). Decide when building starts, since it sets every ceiling height.
+- Roofs: build from the walls inward with the dig safety check (simple), or scaffolding (more work).
+
+**Parked ideas** (offered earlier, not asked for yet)
+
+- Rivers that flow downhill, and separate water levels per lake.
+- A ghost-opacity slider in View; ghosting trees, bushes and items above the cut.
+- Narrowing only the trees next to the followed citizen.
+- Real stairs or ramps, so blocks kept as steps can be removed properly.
+- Browser tests that drive the game through `window.__lab`.
+
+The prototype was built in a claude.ai chat as an artifact (https://claude.ai/artifact/VRZKKoX2WCeS33vzCS6KoR). This
+repo is now the source of truth; the artifact is not updated.
