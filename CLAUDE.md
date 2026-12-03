@@ -77,7 +77,7 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
   (`walkable` = standable or swimmable). Swimming is slower (`swimSpeed`) and costs more in pathfinding (`swimCost`),
   so short bridges win. Nobody drowns. Nobody digs, fells, forages or picks things up from the water, and stockpiles
   need standable ground. `c.sink` (0 to 1) eases a person down into the water for drawing. The Debug sheet can
-  switch swimming off (`setSwim` in `sim/path.js`, saved in localStorage): then nothing is swimmable and paths stay on land.
+  switch swimming off (`setSwim` in `sim/path.js`, saved in localStorage, applied only with `?debug`): then nothing is swimmable and paths stay on land.
 - **Dig safety (`safeDig`):** digging block B removes only the walkable cell on top of B, and every path through
   that cell enters and leaves through cells from B's level to two above it. So a dig is allowed only if every
   one of those neighbouring cells reachable before is still reachable afterwards. This exactly preserves global
@@ -127,7 +127,8 @@ prepared meals) are placeholders.
 - **Drops:** stone gives a stone item half the time, ore always drops, dirt, sand, grass and clay drop nothing. Stone
   is drawn as brick layers, logs as criss-cross piles, ore as heaps.
 - **UI:** opening World, Jobs or Zones turns off the active tool; View, People and Debug can stay open while working.
-  Debug holds test switches (for now: swimming) and is in the dock for everyone. With someone
+  Debug holds test switches (for now: swimming). It is in the dock only with `?debug` in the address
+  (http://localhost:8000/?debug), and its saved settings only apply then. With someone
   followed, tapping a block offers to send them there; otherwise the nearest free person goes.
 
 ## Known problems and limits

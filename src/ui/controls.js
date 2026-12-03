@@ -28,9 +28,10 @@ document.querySelectorAll('[data-depth]').forEach(b=>b.addEventListener('click',
 document.querySelectorAll('[data-speed]').forEach(b=>b.addEventListener('click',()=>{set.speed(+b.dataset.speed);document.querySelectorAll('[data-speed]').forEach(c=>c.classList.toggle('on',c===b));status()}));
 for(const n of SHEETS){$('d-'+n).addEventListener('click',()=>toggleSheet(n));$('s-'+n).querySelector('.x').addEventListener('click',closeSheets)}
 $('pill').addEventListener('click',()=>toggleSheet('people'));
-// Debug sheet: kept across reloads, so a test setup survives an update
+// Debug sheet: only with ?debug in the address. Its settings are kept across reloads but only apply in debug mode,
+// so a normal launch always plays with the defaults.
 const DBG='hollowhold-debug';let dbg={};try{dbg=JSON.parse(localStorage.getItem(DBG)||'{}')}catch{}
-if(dbg.swim===false)setSwim(false);$('dbg-swim').checked=canSwim();
+if(new URLSearchParams(location.search).has('debug')){$('d-debug').hidden=false;$('dock').classList.add('dbg');if(dbg.swim===false)setSwim(false)}$('dbg-swim').checked=canSwim();
 $('dbg-swim').addEventListener('change',e=>{setSwim(e.target.checked);dbg.swim=e.target.checked;try{localStorage.setItem(DBG,JSON.stringify(dbg))}catch{}
   for(const c of cits)c.scan=c.miss=0;renderCard();status()});
 }
