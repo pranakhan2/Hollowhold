@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 const src = p => readFileSync(new URL(`../src/render/${p}`, import.meta.url), 'utf8');
 // shader sources are template literals that start with #version
-const stages = text => [...text.matchAll(/const (\w+)=`(#version[\s\S]*?)`;/g)].map(([, name, body]) => ({ name, body }));
+const stages = text => [...text.matchAll(/const (\w+)\s*=\s*`(#version[\s\S]*?)`;/g)].map(([, name, body]) => ({ name, body }));
 
 for (const file of ['shaders.js', 'sky.js']) test(`${file}: every uniform used is declared in its own stage`, () => {
   const all = stages(src(file));

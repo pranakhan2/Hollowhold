@@ -1,10 +1,36 @@
-import{tool}from'../game/state.js';
-import{$}from'./dom.js';
-import{status}from'./status.js';
-import{setTool}from'./tools.js';
-// sheets slide up from the dock; one open at a time
-const SHEETS=['world','jobs','zones','people','view','debug'];let openSheet=null;
-function closeSheets(){for(const n of SHEETS){const s=$('s-'+n);s.classList.remove('open');s.inert=true;$('d-'+n).setAttribute('aria-expanded','false')}openSheet=null}
-function toggleSheet(n){const was=openSheet;closeSheets();if(was===n)return;openSheet=n;const s=$('s-'+n);s.classList.add('open');s.inert=false;$('d-'+n).setAttribute('aria-expanded','true');if(n!=='view'&&n!=='people'&&n!=='debug'&&tool!=='inspect')setTool('inspect');status()}
+// The sheets that slide up from the dock (World, Jobs, Zones, People, View, Debug); one is open at a time.
+import { tool } from '../game/state.js';
+import { $ } from './dom.js';
+import { status } from './status.js';
+import { setTool } from './tools.js';
 
-export{SHEETS,openSheet,closeSheets,toggleSheet};
+const SHEETS = ['world', 'jobs', 'zones', 'people', 'view', 'debug'];
+// These can stay open while a tool is in use; the others turn the tool off, because they cover the map.
+const SHEETS_KEEPING_TOOL = ['view', 'people', 'debug'];
+let openSheet = null;
+
+function closeSheets() {
+  for (const name of SHEETS) {
+    const sheet = $('s-' + name);
+    sheet.classList.remove('open');
+    sheet.inert = true;
+    $('d-' + name).setAttribute('aria-expanded', 'false');
+  }
+  openSheet = null;
+}
+
+/** Opens sheet `name`, or closes it if it is already open. */
+function toggleSheet(name) {
+  const wasOpen = openSheet;
+  closeSheets();
+  if (wasOpen === name) return;
+  openSheet = name;
+  const sheet = $('s-' + name);
+  sheet.classList.add('open');
+  sheet.inert = false;
+  $('d-' + name).setAttribute('aria-expanded', 'true');
+  if (!SHEETS_KEEPING_TOOL.includes(name) && tool !== 'inspect') setTool('inspect');
+  status();
+}
+
+export { SHEETS, openSheet, closeSheets, toggleSheet };

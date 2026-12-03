@@ -1,34 +1,153 @@
-import{SCALE}from'../game/crew.js';
-import{W,cits,cut,vis}from'../game/state.js';
-import{FOV,cam,eyeOf}from'./camera.js';
-import{cv}from'./gl.js';
-import{clamp,cross,nrm}from'../util/math.js';
-import{H}from'../world/blocks.js';
-import{TK}from'../world/gen.js';
-// picking
-function rayAABB(e,d,mn,mx){let t0=0,t1=1e9;for(let i=0;i<3;i++){if(Math.abs(d[i])<1e-9){if(e[i]<mn[i]||e[i]>mx[i])return null;continue}
-  let a=(mn[i]-e[i])/d[i],b=(mx[i]-e[i])/d[i];if(a>b){const t=a;a=b;b=t}t0=Math.max(t0,a);t1=Math.min(t1,b)}return t0<=t1?t0:null}
-function treeBox(t){const r=TK[t.kind].r*t.s*.75,h=TK[t.kind].h*t.s;return[[t.x+.5-r,t.y-.1,t.z+.5-r],[t.x+.5+r,t.y+h,t.z+.5+r]]}
-const citBox=c=>[[c.px-.35,c.py,c.pz-.35],[c.px+.35,c.py+1.3*SCALE,c.pz+.35]];
-function pick(cx,cy,things){
-  if(!W)return null;const r=cv.getBoundingClientRect(),e=eyeOf(),f=nrm([cam.tx-e[0],cam.ty-e[1],cam.tz-e[2]]),rt=nrm(cross(f,[0,1,0])),up=cross(rt,f);
-  const th=Math.tan(FOV/2),asp=r.width/r.height,nx=((cx-r.left)/r.width*2-1)*th*asp,ny=(1-(cy-r.top)/r.height*2)*th;
-  const d=nrm([f[0]+rt[0]*nx+up[0]*ny,f[1]+rt[1]*nx+up[1]*ny,f[2]+rt[2]*nx+up[2]*ny]),N=W.N,top=Math.min(cut,H-1)+1,hi=[N,top,N];
-  let best=null,bt=Infinity;
-  if(things){for(const c of cits){if(!vis(c.c[1]))continue;const[mn,mx]=citBox(c),tt=rayAABB(e,d,mn,mx);if(tt!==null&&tt-1.5<bt){bt=tt-1.5;best={type:'cit',c}}}
-    for(const t of W.trees){if(t.gone||t.state||!vis(t.y))continue;const[mn,mx]=treeBox(t),tt=rayAABB(e,d,mn,mx);if(tt!==null&&tt<bt){bt=tt;best={type:'tree',t}}}
-    for(const bu of W.bushes){if(bu.gone||!vis(bu.y))continue;const tt=rayAABB(e,d,[bu.x,bu.y,bu.z],[bu.x+1,bu.y+.85,bu.z+1]);if(tt!==null&&tt<bt){bt=tt;best={type:'bush',b:bu}}}}
-  const t0=rayAABB(e,d,[0,0,0],hi);
-  if(t0!==null){
-    const p=[e[0]+d[0]*(t0+1e-4),e[1]+d[1]*(t0+1e-4),e[2]+d[2]*(t0+1e-4)],c=p.map(Math.floor),st=d.map(Math.sign),tm=[0,0,0],td=[0,0,0];let tc=0;
-    for(let i=0;i<3;i++){c[i]=clamp(c[i],0,hi[i]-1);td[i]=st[i]?Math.abs(1/d[i]):Infinity;tm[i]=st[i]?((c[i]+(st[i]>0?1:0))-p[i])/d[i]:Infinity}
-    for(let n=0;n<1200;n++){
-      if(c[0]<0||c[1]<0||c[2]<0||c[0]>=N||c[1]>=top||c[2]>=N)break;
-      if(t0+tc>bt)break;
-      const b=W.vox[c[0]+N*(c[2]+N*c[1])];if(b){best={type:'block',x:c[0],y:c[1],z:c[2],b};break}
-      const k=tm[0]<tm[1]?(tm[0]<tm[2]?0:2):(tm[1]<tm[2]?1:2);tc=tm[k];c[k]+=st[k];tm[k]+=td[k]}
+// Picking: what is under a point on the screen. A ray from the camera is tested against people, trees and bushes
+// (as boxes), then walked through the block grid.
+import { SCALE } from '../game/crew.js';
+import { W, cits, cut, vis } from '../game/state.js';
+import { clamp, cross, nrm } from '../util/math.js';
+import { H } from '../world/blocks.js';
+import { TK } from '../world/gen.js';
+import { FOV, cam, eyeOf } from './camera.js';
+import { cv } from './gl.js';
+
+// People are small and move, so a tap near one counts as a hit on them even when something is a little in front.
+const PERSON_PRIORITY = 1.5;
+// How many blocks the ray walks through at most.
+const MAX_RAY_STEPS = 1200;
+
+/**
+ * Where the ray from `origin` along `direction` enters the box from `low` to `high`, as a distance along the ray
+ * (0 if it starts inside), or null if it misses.
+ */
+function rayAABB(origin, direction, low, high) {
+  let enter = 0;
+  let exit = 1e9;
+  for (let axis = 0; axis < 3; axis++) {
+    if (Math.abs(direction[axis]) < 1e-9) {
+      // parallel to this pair of sides: it hits only if it already runs between them
+      if (origin[axis] < low[axis] || origin[axis] > high[axis]) return null;
+      continue;
+    }
+    let near = (low[axis] - origin[axis]) / direction[axis];
+    let far = (high[axis] - origin[axis]) / direction[axis];
+    if (near > far) {
+      const swap = near;
+      near = far;
+      far = swap;
+    }
+    enter = Math.max(enter, near);
+    exit = Math.min(exit, far);
   }
-  return best;
+  return enter <= exit ? enter : null;
 }
 
-export{rayAABB,treeBox,citBox,pick};
+/** A standing tree's pick box: its height, and a bit narrower than its canopy. */
+function treeBox(tree) {
+  const radius = TK[tree.kind].r * tree.s * 0.75;
+  const height = TK[tree.kind].h * tree.s;
+  return [
+    [tree.x + 0.5 - radius, tree.y - 0.1, tree.z + 0.5 - radius],
+    [tree.x + 0.5 + radius, tree.y + height, tree.z + 0.5 + radius],
+  ];
+}
+
+/** A person's pick box. */
+const citBox = (person) => [
+  [person.px - 0.35, person.py, person.pz - 0.35],
+  [person.px + 0.35, person.py + 1.3 * SCALE, person.pz + 0.35],
+];
+
+/** The direction of the ray through screen point (screenX, screenY), from the camera at `eye`. */
+function rayThrough(screenX, screenY, eye) {
+  const rect = cv.getBoundingClientRect();
+  const forward = nrm([cam.tx - eye[0], cam.ty - eye[1], cam.tz - eye[2]]);
+  const right = nrm(cross(forward, [0, 1, 0]));
+  const up = cross(right, forward);
+  const halfHeight = Math.tan(FOV / 2);
+  const aspect = rect.width / rect.height;
+  const across = (((screenX - rect.left) / rect.width) * 2 - 1) * halfHeight * aspect;
+  const down = (1 - ((screenY - rect.top) / rect.height) * 2) * halfHeight;
+  return nrm([
+    forward[0] + right[0] * across + up[0] * down,
+    forward[1] + right[1] * across + up[1] * down,
+    forward[2] + right[2] * across + up[2] * down,
+  ]);
+}
+
+/**
+ * What is under screen point (screenX, screenY): { type: 'cit', c }, { type: 'tree', t }, { type: 'bush', b },
+ * { type: 'block', x, y, z, b }, or null. With `things` false only blocks are picked.
+ */
+function pick(screenX, screenY, things) {
+  if (!W) return null;
+  const eye = eyeOf();
+  const direction = rayThrough(screenX, screenY, eye);
+  let best = null;
+  let bestDistance = Infinity;
+  if (things) {
+    for (const person of cits) {
+      if (!vis(person.c[1])) continue;
+      const [low, high] = citBox(person);
+      const distance = rayAABB(eye, direction, low, high);
+      if (distance !== null && distance - PERSON_PRIORITY < bestDistance) {
+        bestDistance = distance - PERSON_PRIORITY;
+        best = { type: 'cit', c: person };
+      }
+    }
+    for (const tree of W.trees) {
+      if (tree.gone || tree.state || !vis(tree.y)) continue;
+      const [low, high] = treeBox(tree);
+      const distance = rayAABB(eye, direction, low, high);
+      if (distance !== null && distance < bestDistance) {
+        bestDistance = distance;
+        best = { type: 'tree', t: tree };
+      }
+    }
+    for (const bush of W.bushes) {
+      if (bush.gone || !vis(bush.y)) continue;
+      const distance = rayAABB(eye, direction, [bush.x, bush.y, bush.z], [bush.x + 1, bush.y + 0.85, bush.z + 1]);
+      if (distance !== null && distance < bestDistance) {
+        bestDistance = distance;
+        best = { type: 'bush', b: bush };
+      }
+    }
+  }
+  const block = firstBlock(eye, direction, bestDistance);
+  return block || best;
+}
+
+/**
+ * The first visible block along the ray, if it is nearer than `limit`: walks the grid one cell boundary at a time
+ * (a 3D DDA), starting where the ray enters the world box below the cut.
+ */
+function firstBlock(eye, direction, limit) {
+  const N = W.N;
+  const top = Math.min(cut, H - 1) + 1;
+  const worldHigh = [N, top, N];
+  const enter = rayAABB(eye, direction, [0, 0, 0], worldHigh);
+  if (enter === null) return null;
+
+  const start = [eye[0] + direction[0] * (enter + 1e-4), eye[1] + direction[1] * (enter + 1e-4), eye[2] + direction[2] * (enter + 1e-4)];
+  const cell = start.map(Math.floor);
+  const step = direction.map(Math.sign);
+  // distance along the ray to the next boundary on each axis, and between boundaries
+  const nextBoundary = [0, 0, 0];
+  const boundaryGap = [0, 0, 0];
+  let travelled = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    cell[axis] = clamp(cell[axis], 0, worldHigh[axis] - 1);
+    boundaryGap[axis] = step[axis] ? Math.abs(1 / direction[axis]) : Infinity;
+    nextBoundary[axis] = step[axis] ? (cell[axis] + (step[axis] > 0 ? 1 : 0) - start[axis]) / direction[axis] : Infinity;
+  }
+  for (let n = 0; n < MAX_RAY_STEPS; n++) {
+    if (cell[0] < 0 || cell[1] < 0 || cell[2] < 0 || cell[0] >= N || cell[1] >= top || cell[2] >= N) break;
+    if (enter + travelled > limit) break;
+    const block = W.vox[cell[0] + N * (cell[2] + N * cell[1])];
+    if (block) return { type: 'block', x: cell[0], y: cell[1], z: cell[2], b: block };
+    const axis = nextBoundary[0] < nextBoundary[1] ? (nextBoundary[0] < nextBoundary[2] ? 0 : 2) : nextBoundary[1] < nextBoundary[2] ? 1 : 2;
+    travelled = nextBoundary[axis];
+    cell[axis] += step[axis];
+    nextBoundary[axis] += boundaryGap[axis];
+  }
+  return null;
+}
+
+export { rayAABB, treeBox, citBox, pick };
