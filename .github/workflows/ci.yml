@@ -1,4 +1,4 @@
-# Runs the Node test suite on every push and pull request.
+# Runs the Node test suite and the browser smoke test on every push and pull request.
 # Pushes to main that pass the tests are then published to GitHub Pages.
 name: CI
 
@@ -20,6 +20,14 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      # does the game start in a real browser (Chrome is preinstalled on the runner)
+      - run: npm run smoke
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshot
+          path: test-results/smoke.png
+          if-no-files-found: ignore
 
   deploy:
     needs: test

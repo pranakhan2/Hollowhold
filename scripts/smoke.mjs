@@ -42,7 +42,9 @@ function findChrome() {
 async function launch(profile) {
   const chrome = spawn(findChrome(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check',
-    '--window-size=390,844', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--window-size=390,844',
+    // GitHub's Ubuntu runners block Chrome's sandbox; it only ever opens our own localhost page, so CI goes without
+    ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((ok, no) => {
     let buf = ''; const t = setTimeout(() => no(new Error('Chrome did not start')), 20_000);
     chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) { clearTimeout(t); ok(m[1]); } });
