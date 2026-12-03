@@ -183,6 +183,19 @@ prepared meals) are placeholders.
 3. **Stockpile filters** by category (wood only, food only...), built on `isA`.
 4. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
    inward, with the same safety check as digging) and whether rooms need two-block headroom.
+   - **First, simple building:** a Build tool that marks cells to fill with a block (walls, filling holes) using
+     stone or logs from the stockpiles: someone fetches the material and places it. Placing must keep everything
+     `dig()` keeps: `W.hm`, `W.skyT` (`world/light.js`), chunk remeshing, and a safety check like `safeDig` so
+     nobody is walled in or stranded.
+   - **Later, decorations and fittings:**
+     - **Torches** to light dark areas: a placed item on a wall or floor. They need local light; the simplest fit is
+       baking it into vertex colours like sky light (spread a few blocks, redone when a torch is placed or removed),
+       plus a warm flicker in the shader. They matter most once day and night (6) makes nights dark.
+     - **Windows with wooden shutters** set into walls: a block type that lets light through (and counts as open for
+       sky light), with shutters that open and close.
+     - **Flooring:** planks or paving laid on the top face of a floor block, changing how it looks (and perhaps
+       walking speed) without changing the block grid.
+     - Further fittings (doors, furniture) later. Each new kind of placed object goes into the save (bump `SAVE_VERSION`).
 5. Water flow, falling unsupported blocks, more citizens and skills. (Saving and loading: done 2026-12-02.)
 6. **Day and night, weather** (planned, not started). Hook: `updateSky(t)` in `render/sky.js`. Day and night moves
    `sky.sun` and blends `zenith`, `horizon` and `sunColour` over the day, and the terrain lighting and fog follow
