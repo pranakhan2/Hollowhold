@@ -1,58 +1,340 @@
-// Job state, digging, the dig safety rules and the goal tests people search for.
-import{accepts,addItem,placeAt,slotType}from'./items.js';
-import{D8,GRAB,REACH,search,settle,standable,swimmable,treeAt,walkable}from'./path.js';
-import{rnd3}from'../util/math.js';
-import{AIR,DROP,H,OP,minable}from'../world/blocks.js';
-import{skyDug}from'../world/light.js';
-function initWorldState(W){const{N}=W;W.des=new Uint8Array(N*N*H);W.desSet=new Set();W.desTop=new Int16Array(N*N).fill(-1);W.claim=new Map();W.part=new Map();W.owner=new Map();W.gid=0;
-  W.items=[];W.itemAt=new Map();W.slots=new Map();W.time=0;W.bushAt=new Map();for(const b of W.bushes||[])W.bushAt.set(b.x+N*(b.z+N*b.y),b)}
-// designations keep a per-column top so work can go strictly top-down
-function setDes(W,i,on){const N=W.N,NN=N*N,y=Math.floor(i/NN),c=i-y*NN;
-  if(on){if(W.des[i])return false;W.des[i]=1;W.desSet.add(i);if(y>W.desTop[c])W.desTop[c]=y;return true}
-  if(!W.des[i])return false;W.des[i]=0;W.desSet.delete(i);W.claim.delete(i);W.part.delete(i);
-  if(y===W.desTop[c]){let t=y-1;while(t>=0&&!W.des[c+NN*t])t--;W.desTop[c]=t}return true}
-// marked blocks nobody can stand next to (sheer pinnacles) don't hold up the work beneath them
-function workable(W,x,y,z){const N=W.N,R=W.reach;for(const[dx,dy,dz]of REACH){const a=x-dx,b=y-dy,c=z-dz;if(standable(W,a,b,c)&&(!R||R.has(a+N*(c+N*b))))return true}return false}
-// every cell the crew can currently walk to; refreshed every few seconds
-function floodReach(W,starts){const N=W.N,set=new Set();for(const s of starts){if(set.has(s[0]+N*(s[2]+N*s[1])))continue;
-  search(W,s,(x,y,z)=>{set.add(x+N*(z+N*y));return false},null,250000)}W.reach=set}
-function topFirst(W,x,y,z){const N=W.N,NN=N*N;for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const a=x+dx,b=z+dz;if(a<0||b<0||a>=N||b>=N)continue;
-  const c=a+N*b;for(let t=W.desTop[c];t>y;t--){const j=c+NN*t;if(W.des[j]&&!isBad(W,j)&&workable(W,a,t,b))return false}}return true}
-function dig(W,x,y,z){
-  const N=W.N,i=x+N*(z+N*y),b=W.vox[i];if(!minable(b))return 0;W.vox[i]=AIR;if(OP[b])skyDug(W,x,y,z);if(W.bad)W.bad.delete(i);
-  setDes(W,i,false);
-  const c=x+N*z;if(y>=W.hm[c]){let t=y;while(t>0&&!OP[W.vox[x+N*(z+N*t)]])t--;W.hm[c]=t}
-  const above=i+N*N,sl=W.slots.get(above),fall=[],bush=W.bushAt&&W.bushAt.get(above);if(bush){bush.gone=true;W.bushAt.delete(above);W.bushDirty=true}
-  if(sl){W.slots.delete(above);for(const it of sl.items){it.pile=false;fall.push(it)}}
-  const a=W.itemAt.get(above);if(a){W.itemAt.delete(above);fall.push(...a)}
-  for(const it of fall){it.y=settle(W,it.x,it.y,it.z);placeAt(W,it)}
-  const d=DROP[b];if(d&&(d.chance>=1||rnd3(x,y,z,W.seed)>=1-d.chance))addItem(W,d.item,x,y,z);
-  return b;
-}
-// Digging B can only remove the walkable cell on top of B, and every path through that cell enters and leaves through its
-// neighbours, which sit from B's level up to two above. So if every neighbouring cell reachable before is still reachable afterwards, nothing anywhere gets cut off.
-function localCells(W,b){const N=W.N,t=[];for(let dy=-1;dy<=2;dy++)for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const x=b[0]+dx,y=b[1]+dy,z=b[2]+dz;if(walkable(W,x,y,z))t.push(x+N*(z+N*y))}return t}
-function reachable(W,S,keys,lim){const N=W.N,need=new Set(keys),got=new Set();if(!need.size)return got;
-  search(W,S,(x,y,z)=>{const k=x+N*(z+N*y);if(need.has(k)){got.add(k);if(got.size===need.size)return true}return false},null,lim);return got}
-function safeDig(W,S,b){const N=W.N,i=b[0]+N*(b[2]+N*b[1]),old=W.vox[i],before=reachable(W,S,localCells(W,b),5000);
-  W.vox[i]=AIR;const after=localCells(W,b).filter(k=>before.has(k)||k===i);
-  const ok=reachable(W,S,after,5000).size===after.length;W.vox[i]=old;return ok}
-// a block is workable when nobody else claimed it, nobody stands on it, nothing marked above it nearby, and digging it strands no one
-const isBad=(W,i)=>{const t=W.bad&&W.bad.get(i);return t!==undefined&&(W.now||0)-t<4000};
-function workGoal(W,me,occ,pref){const N=W.N,NN=N*N,bad=W.bad||(W.bad=new Map());let checks=0;return(x,y,z)=>{if(swimmable(W,x,y,z))return null;
-  const fl=x+N*(z+N*(y-1)),fc=W.claim.get(fl);if(fc!==undefined&&fc!==me)return null;
-  for(const[dx,dy,dz]of REACH){const bx=x+dx,by=y+dy,bz=z+dz;if(bx<0||bz<0||bx>=N||bz>=N||by<0||by>=H)continue;const i=bx+N*(bz+N*by);
-    if(!W.des[i]||isBad(W,i))continue;const cl=W.claim.get(i);if(cl!==undefined&&cl!==me)continue;
-    if(pref&&!pref(i))continue;if(occ.has(i+NN))continue;if(!topFirst(W,bx,by,bz))continue;
-    if(!(W.force&&W.force.has(i))){if(checks>=16)continue;checks++;if(!safeDig(W,[x,y,z],[bx,by,bz])){bad.set(i,W.now||0);continue}}
-    return{type:'mine',i,b:[bx,by,bz]}}
-  if(!pref)for(const[dx,dz]of D8){const t=treeAt(W,x+dx,z+dz);if(t&&t.mark&&!t.state&&(t.claim==null||t.claim===me)&&Math.abs(t.y-y)<=1)return{type:'fell',t}}
-  if(!pref&&W.bushAt.size)for(const[dx,dy,dz]of GRAB){const b=W.bushAt.get((x+dx)+N*((z+dz)+N*(y+dy)));if(b&&b.mark&&b.ripe&&(b.claim==null||b.claim===me))return{type:'forage',b}}
-  return null}}
-function itemGoal(W,now,ok){const N=W.N;return(x,y,z)=>{if(swimmable(W,x,y,z))return null;
-  for(const[dx,dy,dz]of GRAB){const bx=x+dx,by=y+dy,bz=z+dz;if(bx<0||bz<0||bx>=N||bz>=N||by<0||by>=H)continue;const a=W.itemAt.get(bx+N*(bz+N*by));
-    if(a)for(const it of a)if(!it.res&&it.skip<=now&&(!ok||ok.has(it.type)))return{type:'pick',it}}
-  return null}}
-function slotGoal(W,type,same){const N=W.N;return(x,y,z)=>{const k=x+N*(z+N*y),sl=W.slots.get(k);return sl&&accepts(sl,type)&&(!same||slotType(sl)===type)?{type:'drop',k,sl}:null}}
+// Job state, digging, the dig safety rules, and the goal tests people search for.
+//
+// Cells and blocks are identified by their index in the voxel grid, x + N * (z + N * y).
+//
+// Job state on the world (set up by initWorldState):
+//   W.des      1 for every block marked to dig ("designated"), W.desSet the same as a set of indices
+//   W.desTop   per column, the highest marked block, so work can go strictly top-down
+//   W.claim    marked block -> id of the person heading to dig it
+//   W.part     marked block -> which strip of a big dig it belongs to; W.owner strip -> person working it
+//   W.bad      block -> time (ms) it was last judged unsafe to dig (see isBad)
+//   W.force    blocks the player chose to "Dig anyway", skipping the safety check
+import { accepts, addItem, placeAt, slotType } from './items.js';
+import { D8, GRAB, REACH, search, settle, standable, swimmable, treeAt, walkable } from './path.js';
+import { rnd3 } from '../util/math.js';
+import { AIR, DROP, H, OP, minable } from '../world/blocks.js';
+import { skyDug } from '../world/light.js';
 
-export{initWorldState,setDes,workable,floodReach,topFirst,dig,localCells,reachable,safeDig,isBad,workGoal,itemGoal,slotGoal};
+/** Adds empty job, item and stockpile state to a freshly generated or loaded world. */
+function initWorldState(W) {
+  const { N } = W;
+  W.des = new Uint8Array(N * N * H);
+  W.desSet = new Set();
+  W.desTop = new Int16Array(N * N).fill(-1);
+  W.claim = new Map();
+  W.part = new Map();
+  W.owner = new Map();
+  W.gid = 0;
+  W.items = [];
+  W.itemAt = new Map();
+  W.slots = new Map();
+  W.time = 0;
+  W.bushAt = new Map();
+  for (const bush of W.bushes || []) W.bushAt.set(bush.x + N * (bush.z + N * bush.y), bush);
+}
+
+/** Marks (on true) or unmarks block `block` for digging. Returns whether anything changed. */
+function setDes(W, block, on) {
+  const N = W.N;
+  const layerSize = N * N;
+  const y = Math.floor(block / layerSize);
+  const column = block - y * layerSize;
+  if (on) {
+    if (W.des[block]) return false;
+    W.des[block] = 1;
+    W.desSet.add(block);
+    if (y > W.desTop[column]) W.desTop[column] = y;
+    return true;
+  }
+  if (!W.des[block]) return false;
+  W.des[block] = 0;
+  W.desSet.delete(block);
+  W.claim.delete(block);
+  W.part.delete(block);
+  if (y === W.desTop[column]) {
+    // find the next marked block down this column
+    let below = y - 1;
+    while (below >= 0 && !W.des[column + layerSize * below]) below--;
+    W.desTop[column] = below;
+  }
+  return true;
+}
+
+/**
+ * Whether someone can stand somewhere to dig block (x, y, z), and get there (W.reach, when known). Marked blocks
+ * nobody can stand next to (sheer pinnacles) must not hold up the work beneath them.
+ */
+function workable(W, x, y, z) {
+  const N = W.N;
+  const reach = W.reach;
+  for (const [dx, dy, dz] of REACH) {
+    const standX = x - dx;
+    const standY = y - dy;
+    const standZ = z - dz;
+    if (standable(W, standX, standY, standZ) && (!reach || reach.has(standX + N * (standZ + N * standY)))) return true;
+  }
+  return false;
+}
+
+/** Sets W.reach to every cell anyone can currently walk to from the cells in `starts`; refreshed every few seconds. */
+function floodReach(W, starts) {
+  const N = W.N;
+  const reached = new Set();
+  for (const start of starts) {
+    if (reached.has(start[0] + N * (start[2] + N * start[1]))) continue;
+    search(W, start, (x, y, z) => {
+      reached.add(x + N * (z + N * y));
+      return false;
+    }, null, 250000);
+  }
+  W.reach = reached;
+}
+
+/**
+ * Top-down digging: block (x, y, z) may be dug only once no higher marked block in its 3x3 columns is still
+ * workable. Blocks nobody can reach, or currently judged unsafe, don't hold it up.
+ */
+function topFirst(W, x, y, z) {
+  const N = W.N;
+  const layerSize = N * N;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const columnX = x + dx;
+      const columnZ = z + dz;
+      if (columnX < 0 || columnZ < 0 || columnX >= N || columnZ >= N) continue;
+      const column = columnX + N * columnZ;
+      for (let higher = W.desTop[column]; higher > y; higher--) {
+        const block = column + layerSize * higher;
+        if (W.des[block] && !isBad(W, block) && workable(W, columnX, higher, columnZ)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Digs out block (x, y, z): it becomes air, the surface height and sky light are updated, things standing on it
+ * fall, a berry bush on it is lost, and it may drop an item. Returns the block id dug, or 0 if it can't be dug.
+ */
+function dig(W, x, y, z) {
+  const N = W.N;
+  const block = x + N * (z + N * y);
+  const blockId = W.vox[block];
+  if (!minable(blockId)) return 0;
+
+  W.vox[block] = AIR;
+  if (OP[blockId]) skyDug(W, x, y, z);
+  if (W.bad) W.bad.delete(block);
+  setDes(W, block, false);
+
+  // the column's surface height drops if this was the top solid block
+  const column = x + N * z;
+  if (y >= W.hm[column]) {
+    let top = y;
+    while (top > 0 && !OP[W.vox[x + N * (z + N * top)]]) top--;
+    W.hm[column] = top;
+  }
+
+  // whatever stood on the block: a bush is lost, a stockpile tile goes, and items fall
+  const above = block + N * N;
+  const slot = W.slots.get(above);
+  const falling = [];
+  const bush = W.bushAt && W.bushAt.get(above);
+  if (bush) {
+    bush.gone = true;
+    W.bushAt.delete(above);
+    W.bushDirty = true;
+  }
+  if (slot) {
+    W.slots.delete(above);
+    for (const item of slot.items) {
+      item.pile = false;
+      falling.push(item);
+    }
+  }
+  const loose = W.itemAt.get(above);
+  if (loose) {
+    W.itemAt.delete(above);
+    falling.push(...loose);
+  }
+  for (const item of falling) {
+    item.y = settle(W, item.x, item.y, item.z);
+    placeAt(W, item);
+  }
+
+  // the drop is decided by a hash of the position, so the same world always gives the same items
+  const drop = DROP[blockId];
+  if (drop && (drop.chance >= 1 || rnd3(x, y, z, W.seed) >= 1 - drop.chance)) addItem(W, drop.item, x, y, z);
+  return blockId;
+}
+
+// Dig safety. Digging block B can only remove the walkable cell on top of B, and every path through that cell
+// enters and leaves through its neighbours, which sit from B's level up to two above it. So if every neighbouring
+// cell that was reachable before is still reachable afterwards, nothing anywhere gets cut off.
+
+/** The walkable cells around block `blockPosition` ([x, y, z]) that a path through it could use. */
+function localCells(W, blockPosition) {
+  const N = W.N;
+  const cells = [];
+  for (let dy = -1; dy <= 2; dy++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = blockPosition[0] + dx;
+        const y = blockPosition[1] + dy;
+        const z = blockPosition[2] + dz;
+        if (walkable(W, x, y, z)) cells.push(x + N * (z + N * y));
+      }
+    }
+  }
+  return cells;
+}
+
+/** Which of the cells in `cells` can be reached from `start`, searching at most `limit` cells. */
+function reachable(W, start, cells, limit) {
+  const N = W.N;
+  const wanted = new Set(cells);
+  const found = new Set();
+  if (!wanted.size) return found;
+  search(W, start, (x, y, z) => {
+    const cell = x + N * (z + N * y);
+    if (wanted.has(cell)) {
+      found.add(cell);
+      if (found.size === wanted.size) return true;
+    }
+    return false;
+  }, null, limit);
+  return found;
+}
+
+/**
+ * Whether a worker at `start` can dig block `blockPosition` without stranding anyone: every neighbouring cell
+ * reachable now must still be reachable with the block gone. Checked when the job is chosen and again when the
+ * dig completes, because two separately safe digs can together cut someone off.
+ */
+function safeDig(W, start, blockPosition) {
+  const N = W.N;
+  const block = blockPosition[0] + N * (blockPosition[2] + N * blockPosition[1]);
+  const original = W.vox[block];
+  const reachableBefore = reachable(W, start, localCells(W, blockPosition), 5000);
+  // try the dig, compare, and put the block back
+  W.vox[block] = AIR;
+  const mustStayReachable = localCells(W, blockPosition).filter((cell) => reachableBefore.has(cell) || cell === block);
+  const safe = reachable(W, start, mustStayReachable, 5000).size === mustStayReachable.length;
+  W.vox[block] = original;
+  return safe;
+}
+
+/** How long (ms) a block judged unsafe to dig is skipped before being checked again. */
+const UNSAFE_RECHECK_MS = 4000;
+
+/** Whether block `block` was judged unsafe to dig within the last UNSAFE_RECHECK_MS. */
+function isBad(W, block) {
+  const judgedAt = W.bad && W.bad.get(block);
+  return judgedAt !== undefined && (W.now || 0) - judgedAt < UNSAFE_RECHECK_MS;
+}
+
+/** At most this many expensive safety checks per search for work, so one search can't stall a frame. */
+const SAFETY_CHECKS_PER_SEARCH = 16;
+
+/**
+ * Goal test for "find me work", for search(). From each cell it looks for a job person `me` could do standing
+ * there: a marked block to dig, a marked tree to fell, or a ripe marked bush to pick. `occupied` holds the cells
+ * people stand in (nobody digs the block under someone). With `preferBlock`, only blocks it accepts count and
+ * trees and bushes are skipped (used to keep people on their own strip of a big dig).
+ *
+ * A dig is workable when nobody else claimed it, nobody stands on it, nothing marked above it nearby, and digging
+ * it strands no one.
+ */
+function workGoal(W, me, occupied, preferBlock) {
+  const N = W.N;
+  const layerSize = N * N;
+  const unsafe = W.bad || (W.bad = new Map());
+  let safetyChecks = 0;
+
+  return (x, y, z) => {
+    // nobody works from the water
+    if (swimmable(W, x, y, z)) return null;
+    // nor stands on a block someone else is about to dig
+    const floor = x + N * (z + N * (y - 1));
+    const floorClaim = W.claim.get(floor);
+    if (floorClaim !== undefined && floorClaim !== me) return null;
+
+    for (const [dx, dy, dz] of REACH) {
+      const blockX = x + dx;
+      const blockY = y + dy;
+      const blockZ = z + dz;
+      if (blockX < 0 || blockZ < 0 || blockX >= N || blockZ >= N || blockY < 0 || blockY >= H) continue;
+      const block = blockX + N * (blockZ + N * blockY);
+      if (!W.des[block] || isBad(W, block)) continue;
+      const claim = W.claim.get(block);
+      if (claim !== undefined && claim !== me) continue;
+      if (preferBlock && !preferBlock(block)) continue;
+      if (occupied.has(block + layerSize)) continue; // someone stands on it
+      if (!topFirst(W, blockX, blockY, blockZ)) continue;
+      if (!(W.force && W.force.has(block))) {
+        if (safetyChecks >= SAFETY_CHECKS_PER_SEARCH) continue;
+        safetyChecks++;
+        if (!safeDig(W, [x, y, z], [blockX, blockY, blockZ])) {
+          unsafe.set(block, W.now || 0);
+          continue;
+        }
+      }
+      return { type: 'mine', i: block, b: [blockX, blockY, blockZ] };
+    }
+
+    if (!preferBlock) {
+      for (const [dx, dz] of D8) {
+        const tree = treeAt(W, x + dx, z + dz);
+        if (tree && tree.mark && !tree.state && (tree.claim == null || tree.claim === me) && Math.abs(tree.y - y) <= 1) {
+          return { type: 'fell', t: tree };
+        }
+      }
+    }
+
+    if (!preferBlock && W.bushAt.size) {
+      for (const [dx, dy, dz] of GRAB) {
+        const bush = W.bushAt.get(x + dx + N * (z + dz + N * (y + dy)));
+        if (bush && bush.mark && bush.ripe && (bush.claim == null || bush.claim === me)) return { type: 'forage', b: bush };
+      }
+    }
+    return null;
+  };
+}
+
+/**
+ * Goal test for "find a loose item to haul": an item within reach that nobody is fetching, isn't being skipped
+ * (skip time after `now`), and, with `typesWithRoom`, is of a type the stockpiles have room for.
+ */
+function itemGoal(W, now, typesWithRoom) {
+  const N = W.N;
+  return (x, y, z) => {
+    if (swimmable(W, x, y, z)) return null;
+    for (const [dx, dy, dz] of GRAB) {
+      const itemX = x + dx;
+      const itemY = y + dy;
+      const itemZ = z + dz;
+      if (itemX < 0 || itemZ < 0 || itemX >= N || itemZ >= N || itemY < 0 || itemY >= H) continue;
+      const loose = W.itemAt.get(itemX + N * (itemZ + N * itemY));
+      if (!loose) continue;
+      for (const item of loose) {
+        if (!item.res && item.skip <= now && (!typesWithRoom || typesWithRoom.has(item.type))) return { type: 'pick', it: item };
+      }
+    }
+    return null;
+  };
+}
+
+/**
+ * Goal test for "find a stockpile tile for an item of `type`". With `sameTypeOnly`, only tiles already holding or
+ * reserved for that type count (haulers fill partly used tiles first).
+ */
+function slotGoal(W, type, sameTypeOnly) {
+  const N = W.N;
+  return (x, y, z) => {
+    const cell = x + N * (z + N * y);
+    const slot = W.slots.get(cell);
+    return slot && accepts(slot, type) && (!sameTypeOnly || slotType(slot) === type) ? { type: 'drop', k: cell, sl: slot } : null;
+  };
+}
+
+export { initWorldState, setDes, workable, floodReach, topFirst, dig, localCells, reachable, safeDig, isBad, workGoal, itemGoal, slotGoal };

@@ -1,32 +1,120 @@
-// Sky visibility, a larger-scale ambient occlusion: how much of the space in front of a surface is solid. Gorges, pits,
-// cliff feet, overhangs and tunnels come out darker; open ground stays fully lit. It doesn't depend on the sun, so it
-// stays right when a day and night cycle moves it.
-// W.skyT holds, for each layer y, a running total of solid blocks over x and z ((N+1)^2 entries per layer), so any box
-// costs four lookups per layer. Built once per world (lazily, by the mesher); dig() keeps it up to date with skyDug.
-// It ignores the cut level: lowering the cut shows the same lighting, not a sunlit cavern.
-import{CFG}from'../config.js';
-import{H,OP}from'./blocks.js';
+// Sky visibility, a larger-scale ambient occlusion: how much of the space in front of a surface is solid. Gorges,
+// pits, cliff feet, overhangs and tunnels come out darker; open ground stays fully lit. It doesn't depend on the
+// sun, so it stays right when a day and night cycle moves it.
+//
+// W.skyT holds, for each layer y, a running total of solid blocks over x and z ((N+1)^2 entries per layer), so
+// counting the solids in any box costs four lookups per layer. It is built once per world (lazily, by the mesher),
+// and dig() keeps it up to date through skyDug. It ignores the cut level: lowering the cut shows the same lighting,
+// not a sunlit cavern.
+import { CFG } from '../config.js';
+import { H, OP } from './blocks.js';
 
-function skyTable(W){const{N,vox}=W,M=N+1,L=M*M,T=new Uint16Array(L*H);
-  for(let y=0;y<H;y++){const o=y*L;for(let z=0;z<N;z++){let row=0;for(let x=0;x<N;x++){row+=OP[vox[x+N*(z+N*y)]];T[o+(x+1)+M*(z+1)]=T[o+(x+1)+M*z]+row}}}
-  return W.skyT=T}
-// a block at x,y,z turned from solid to air
-function skyDug(W,x,y,z){const T=W.skyT;if(!T)return;const M=W.N+1,o=y*M*M;for(let j=z+1;j<M;j++)for(let i=x+1;i<M;i++)T[o+i+M*j]--}
-// solid blocks in [xa,xb) x [ya,yb) x [za,zb); outside the map is air, below it bedrock doesn't matter (boxes start at 0)
-// step>1 samples every step-th layer and scales up (the far box is a coarse estimate anyway)
-function solids(W,xa,xb,ya,yb,za,zb,step=1){const T=W.skyT,N=W.N,M=N+1,L=M*M;
-  if(xa<0)xa=0;if(xb>N)xb=N;if(za<0)za=0;if(zb>N)zb=N;if(ya<0)ya=0;if(yb>H)yb=H;if(xa>=xb||za>=zb||ya>=yb)return 0;
-  const a=xb+M*zb,b=xa+M*zb,c=xb+M*za,d=xa+M*za;let s=0,n=0;for(let y=ya;y<yb;y+=step){const o=y*L;s+=T[o+a]-T[o+b]-T[o+c]+T[o+d];n++}return s*(yb-ya)/n}
-// the share of solid in a box in front of a face corner (X,Y,Z): above a floor, below a ceiling, or beside a wall
-// from the corner upward. a is the face's axis (0 x, 1 y, 2 z), s its side (+1 or -1); R half-width, D depth.
-function frac(W,X,Y,Z,a,s,R,D,step){let xa=X-R,xb=X+R,za=Z-R,zb=Z+R,ya=Y,yb=Y+D;
-  if(a===1&&s<0){ya=Y-D;yb=Y}else if(a===0){xa=s>0?X:X-D;xb=s>0?X+D:X}else if(a===2){za=s>0?Z:Z-D;zb=s>0?Z+D:Z}
-  return solids(W,xa,xb,ya,yb,za,zb,step)/((xb-xa)*(yb-ya)*(zb-za))}
-// brightness factor for a corner, from SKY_MIN (enclosed) to 1 (open sky), from a near and a far box. Up to
-// SKY_FREE solid counts as open (ordinary slopes and hills stay fully lit); from SKY_FULL on it is fully enclosed.
-const SKY_NEAR=.55,{darkest:SKY_MIN,openUpTo:SKY_FREE,enclosedFrom:SKY_FULL}=CFG.view.skyLight;
-function skyLight(W,X,Y,Z,a,s){if(!W.skyT)skyTable(W);
-  const occ=SKY_NEAR*frac(W,X,Y,Z,a,s,3,4,1)+(1-SKY_NEAR)*frac(W,X,Y,Z,a,s,6,8,2),t=Math.min(Math.max((occ-SKY_FREE)/(SKY_FULL-SKY_FREE),0),1);
-  return 1-(1-SKY_MIN)*t*t*(3-2*t)}
+/**
+ * Builds W.skyT. Entry (i, j) of layer y counts the solid blocks at that height with x < i and z < j, so a
+ * rectangle's count is four lookups: total - left strip - near strip + the corner counted twice.
+ */
+function skyTable(W) {
+  const { N, vox } = W;
+  const rowLength = N + 1;
+  const layerSize = rowLength * rowLength;
+  const table = new Uint16Array(layerSize * H);
+  for (let y = 0; y < H; y++) {
+    const layer = y * layerSize;
+    for (let z = 0; z < N; z++) {
+      let solidsInRow = 0;
+      for (let x = 0; x < N; x++) {
+        solidsInRow += OP[vox[x + N * (z + N * y)]];
+        table[layer + (x + 1) + rowLength * (z + 1)] = table[layer + (x + 1) + rowLength * z] + solidsInRow;
+      }
+    }
+  }
+  return (W.skyT = table);
+}
 
-export{skyTable,skyDug,solids,skyLight};
+/** Keeps W.skyT exact after the block at (x, y, z) turned from solid to air: every total that included it drops by one. */
+function skyDug(W, x, y, z) {
+  const table = W.skyT;
+  if (!table) return;
+  const rowLength = W.N + 1;
+  const layer = y * rowLength * rowLength;
+  for (let j = z + 1; j < rowLength; j++) {
+    for (let i = x + 1; i < rowLength; i++) table[layer + i + rowLength * j]--;
+  }
+}
+
+/**
+ * Counts the solid blocks in the box [xFrom, xTo) x [yFrom, yTo) x [zFrom, zTo). Outside the map counts as air.
+ * With `layerStep` above 1 it samples every layerStep-th layer and scales the count up (the far box is a coarse
+ * estimate anyway, and this halves its cost).
+ */
+function solids(W, xFrom, xTo, yFrom, yTo, zFrom, zTo, layerStep = 1) {
+  const table = W.skyT;
+  const N = W.N;
+  const rowLength = N + 1;
+  const layerSize = rowLength * rowLength;
+  if (xFrom < 0) xFrom = 0;
+  if (xTo > N) xTo = N;
+  if (zFrom < 0) zFrom = 0;
+  if (zTo > N) zTo = N;
+  if (yFrom < 0) yFrom = 0;
+  if (yTo > H) yTo = H;
+  if (xFrom >= xTo || zFrom >= zTo || yFrom >= yTo) return 0;
+
+  // the four table entries at the rectangle's corners, the same in every layer
+  const farCorner = xTo + rowLength * zTo;
+  const leftEdge = xFrom + rowLength * zTo;
+  const nearEdge = xTo + rowLength * zFrom;
+  const nearCorner = xFrom + rowLength * zFrom;
+  let count = 0;
+  let layersSampled = 0;
+  for (let y = yFrom; y < yTo; y += layerStep) {
+    const layer = y * layerSize;
+    count += table[layer + farCorner] - table[layer + leftEdge] - table[layer + nearEdge] + table[layer + nearCorner];
+    layersSampled++;
+  }
+  return (count * (yTo - yFrom)) / layersSampled;
+}
+
+/**
+ * The share of solid blocks in a box in front of a face corner at (X, Y, Z): above a floor, below a ceiling, or
+ * beside a wall from the corner upward. `axis` is the face's axis (0 x, 1 y, 2 z) and `side` the way it faces
+ * (+1 or -1); the box is `halfWidth` either side of the corner and `depth` deep.
+ */
+function frac(W, X, Y, Z, axis, side, halfWidth, depth, layerStep) {
+  let xFrom = X - halfWidth;
+  let xTo = X + halfWidth;
+  let zFrom = Z - halfWidth;
+  let zTo = Z + halfWidth;
+  let yFrom = Y;
+  let yTo = Y + depth;
+  if (axis === 1 && side < 0) {
+    // a ceiling looks down
+    yFrom = Y - depth;
+    yTo = Y;
+  } else if (axis === 0) {
+    xFrom = side > 0 ? X : X - depth;
+    xTo = side > 0 ? X + depth : X;
+  } else if (axis === 2) {
+    zFrom = side > 0 ? Z : Z - depth;
+    zTo = side > 0 ? Z + depth : Z;
+  }
+  const volume = (xTo - xFrom) * (yTo - yFrom) * (zTo - zFrom);
+  return solids(W, xFrom, xTo, yFrom, yTo, zFrom, zTo, layerStep) / volume;
+}
+
+// How much the near box (3 either side, 4 deep) counts against the far one (6 either side, 8 deep).
+const NEAR_BOX_WEIGHT = 0.55;
+// Up to `openUpTo` solid counts as open (ordinary slopes and hills stay fully lit); from `enclosedFrom` on it is
+// fully enclosed and as dark as `darkest` (config/view.json skyLight).
+const { darkest: DARKEST, openUpTo: OPEN_UP_TO, enclosedFrom: ENCLOSED_FROM } = CFG.view.skyLight;
+
+/** Brightness factor for a face corner, from DARKEST (enclosed) to 1 (open sky). */
+function skyLight(W, X, Y, Z, axis, side) {
+  if (!W.skyT) skyTable(W);
+  const solidShare =
+    NEAR_BOX_WEIGHT * frac(W, X, Y, Z, axis, side, 3, 4, 1) + (1 - NEAR_BOX_WEIGHT) * frac(W, X, Y, Z, axis, side, 6, 8, 2);
+  const enclosure = Math.min(Math.max((solidShare - OPEN_UP_TO) / (ENCLOSED_FROM - OPEN_UP_TO), 0), 1);
+  return 1 - (1 - DARKEST) * enclosure * enclosure * (3 - 2 * enclosure);
+}
+
+export { skyTable, skyDug, solids, skyLight };
