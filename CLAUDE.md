@@ -10,23 +10,35 @@ when a trade-off exists.
 
 ## Running it
 
-- Open `index.html` in a browser. No build step, no dependencies. WebGL2 is required.
-- `npm test` runs the Node test suite (about 40 s). It must pass before every commit.
-- `npm run serve` serves the folder on http://localhost:8000 if a browser refuses `file://`.
+- `npm run serve`, then open http://localhost:8000. No build step, no dependencies. WebGL2 is required.
+  Opening `index.html` from disk (`file://`) no longer works: browsers won't load ES modules from it.
+- `npm test` runs the Node test suite (about 40 s, Node 22 or later). It must pass before every commit.
 - Every push runs the tests on GitHub Actions. Pushes to `main` also publish the game to GitHub Pages.
 
-## Current state of the code
+## Code layout
 
-Everything lives in one file, `index.html` (about 1,000 lines). It was grown quickly as a prototype.
-The script has two halves:
+`index.html` holds only the markup and CSS. `src/main.js` checks for WebGL2 and then loads `src/start.js`.
+Modules use minified-style dense lines, as the prototype did; keep that style when editing them.
 
-1. **Engine core**, between `/*CORE*/` and `/*END CORE*/`: no DOM or WebGL. World generation, voxel data,
-   meshing, pathfinding, jobs, items and stockpiles, plus the low-poly model builders. The tests load this
-   section directly (`tests/core.mjs`).
-2. **Game shell**, after `/*END CORE*/`: WebGL setup and shaders, chunk meshes, citizens' behaviour loop,
-   tools and drag regions, picking, the camera, the UI (dock, slide-up sheets, cards) and the render loop.
+- **Engine core, no DOM or WebGL** (the tests import these directly through `tests/core.mjs`):
+  `util/math.js`, `world/noise.js`, `world/blocks.js` (ids, colours, dig times and drops), `world/gen.js`,
+  `world/mesh.js`, `sim/path.js` (standable cells, A*), `sim/items.js` (catalogue, stockpile tiles),
+  `sim/jobs.js` (designations, `dig`, `safeDig`, `topFirst`, goal tests), `models.js` (low-poly builders).
+- **Game shell:** `game/state.js` (shared state), `game/crew.js` (spawning, `think`, `step`, `update`),
+  `game/world.js` (`build`, cut level), `render/` (WebGL setup, shaders, camera, chunks, overlays, picking,
+  the frame loop) and `ui/` (status pill, card, sheets, tools, input, control wiring).
+- **Shared state:** `W`, `cut`, `sel`, `follow`, `cits`, `tool`, `drag`, `speed`, `depth`, `msg` live in
+  `game/state.js`. Other modules import and read them directly (ES live bindings), but must change them
+  through `set.<name>(value)`, because imported bindings are read-only. Module-private state (camera, chunks,
+  open sheet) is changed only inside its own module.
+- `window.__lab` (in `start.js`) is a debug hook for poking at the game from the console or a browser test.
 
-The first big task is splitting this into ES modules (see Roadmap). Keep behaviour identical while doing it.
+## Config
+
+Tunable game settings are JSON files in `config/`, loaded by `src/config.js` as `CFG` with JSON module imports.
+`config/README.md` explains every field. `tests/config.test.mjs` checks the files for mistakes that would
+otherwise only show up as a broken game (an unknown item in a drop, too few names for the crew...). Put new
+tuning values there rather than as literals in code; keep structural constants (world height, block ids) in code.
 
 ## World and data model
 
@@ -62,9 +74,9 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
 
 ## Items
 
-`ITEM_TREE` is a category tree; leaves inherit their ancestors' properties (`cap`, `edible`, `nutrition`,
-`spoils`...). `ITEMS[id].path` lists the categories and `isA(type, cat)` tests membership. To add a food, add a
-leaf in the right branch with a `name` and a model index `m`. Empty branches (vegetables, grain, meat, fish,
+The catalogue is a category tree in `config/items.json`; leaves inherit their ancestors' properties (`cap`,
+`edible`, `nutrition`, `spoils`...). `ITEMS[id].path` lists the categories and `isA(type, cat)` tests membership.
+To add a food, add a leaf in the right branch with a `name` and a model index `m`. Empty branches (vegetables, grain, meat, fish,
 prepared meals) are placeholders.
 
 ## Rendering notes
@@ -110,17 +122,12 @@ prepared meals) are placeholders.
 - Size 192 takes about twice as long to generate as 128 (around 1 s in Node on a Mac, more on a phone), and moving the
   cut level redraws more terrain.
 - With water level 25, below the terrain base of 30, only about 4% of a map is water. 28 to 30 gives more lakes.
-- `window.__lab` is a debug hook for browser tests, but those tests were never added to the repo; only the Node tests
-  exist. The prototype was checked in a headless browser by hand.
-
-## Tuning values
-
-`TREE_KY` (.78) and `TREE_KX` (.74) scale tree height and canopy width. Ghost terrain opacity is `.32` (the `uAlpha`
-before `ghosts()` in the render loop). `REGROW` sets berry regrowth. `DIG_T` sets dig time per block. `TK` holds the
-wood yield per tree kind.
+- Only the engine core has automated tests. The game shell (UI, input, rendering, the crew loop in
+  `game/crew.js`) is checked by hand in a browser; `tests/jobs.test.mjs` re-implements the crew loop to test it.
 
 ## Conventions
 
+- Never read `index.html` whole. Search it, or read only the lines you need.
 - Plain modern JavaScript, no frameworks, no runtime dependencies, no bundler unless there is a clear reason.
 - Keep engine logic free of DOM and WebGL so it stays testable in Node. Add a test for every bug fixed.
 - UI text is short, sentence case, and works on a phone. Touch: one finger orbits or draws a region, two fingers
@@ -129,8 +136,9 @@ wood yield per tree kind.
 
 ## Roadmap
 
-1. **Split into modules** (`src/`): `world/gen`, `world/mesh`, `sim/path`, `sim/jobs`, `sim/items`, `render/`,
-   `ui/`, `main.js`, loaded with `<script type="module">`. Update `tests/core.mjs` to import modules directly.
+1. ~~Split into modules~~ (done 2026-12-02; tuning values moved to `config/`). Follow-up: move the crew's
+   decision logic (`think`, `step`, claims) from `game/crew.js` into a DOM-free `sim/crew.js`, so the jobs tests
+   can drive the real loop instead of a copy of it, and add browser tests that drive the game through `__lab`.
 2. **Hunger:** a need meter per citizen; eat the nearest edible item; slow down when starving. Uses `nutrition`.
 3. **Stockpile filters** by category (wood only, food only...), built on `isA`.
 4. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls

@@ -1,0 +1,12 @@
+{
+  "stone":  { "digTime": 1.8, "drop": "stone", "dropChance": 0.5 },
+  "coal":   { "digTime": 2.1, "drop": "coal" },
+  "iron":   { "digTime": 2.5, "drop": "iron" },
+  "gold":   { "digTime": 2.8, "drop": "gold" },
+  "snow":   { "digTime": 0.6 },
+  "sand":   { "digTime": 0.7 },
+  "gravel": { "digTime": 0.8 },
+  "dirt":   { "digTime": 0.8 },
+  "grass":  { "digTime": 0.9 },
+  "clay":   { "digTime": 0.9 }
+}

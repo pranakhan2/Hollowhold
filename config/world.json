@@ -1,0 +1,4 @@
+{
+  "defaults": { "size": 192, "mountains": 20, "waterLevel": 25, "forest": 40, "rivers": 70 },
+  "sizes": [64, 96, 128, 192]
+}

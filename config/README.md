@@ -1,0 +1,55 @@
+# Game settings
+
+Each file here is plain JSON (no comments allowed). Change a number, reload the page, and the game uses it.
+`npm test` checks these files for the mistakes that would otherwise break the game quietly.
+
+## world.json
+
+- `defaults`: what the World panel starts on. `size` is the map width in blocks and must be one of `sizes`.
+  `mountains`, `forest` and `rivers` are 0 to 100. `waterLevel` is a block height from 20 to 42; the land's base
+  height is 30, so values below 30 give mostly dry maps and 28 to 30 gives more lakes.
+- `sizes`: the choices in the World size menu. Bigger maps take longer to build, especially on a phone.
+
+## blocks.json
+
+One entry per diggable block: `stone`, `coal`, `iron`, `gold`, `snow`, `sand`, `gravel`, `dirt`, `grass`, `clay`.
+
+- `digTime`: seconds a person spends digging it.
+- `drop`: the item it leaves behind, by its id in `items.json`. Leave it out for no drop.
+- `dropChance`: from 0 to 1, default 1. Stone drops a stone half the time.
+
+## items.json
+
+The item catalogue as a tree of categories. An item (a leaf, with no `kids`) gets every property of the categories
+above it, and its own values win. Properties:
+
+- `name`: shown in the game.
+- `cap`: how many piles of it fit on one stockpile tile.
+- `m`: which 3D model draws it: 3 logs, 4 stone, 5 coal, 6 iron, 7 gold, 9 berries basket.
+- `edible`, `nutrition`, `spoils` (seconds): food properties, for hunger later. Not used yet.
+
+To add a food, add a leaf in the right branch, for example in `vegetable`:
+`"carrot": { "name": "Carrots", "m": 9 }`.
+
+## nature.json
+
+- `trees.heightScale`, `trees.canopyScale`: shrink every tree's height and canopy width, so people stay visible
+  in dense forest.
+- `trees.kinds`: height and canopy radius of pine, oak and birch. The three kinds and their order are fixed,
+  because each has its own model.
+- `bushes.regrowSeconds`: game seconds before a picked berry bush is ripe again.
+
+## crew.json
+
+- `size`: how many people start in a new world. `names` needs at least this many different names.
+- `walkSpeed`: blocks per second. `drawScale`: how big people are drawn.
+- `work`: seconds to fell a tree, pick a bush, and dig a block that has no `digTime`.
+- `jobs.giveUpSeconds`: how long a digger waits for someone to step off a block before giving the job up.
+- `jobs.maxMarkedBlocks`: the most blocks that can be marked for digging at once.
+- `jobs.sectorArea`: big digs are split into one strip per person, one strip per this many columns.
+- `skins`, `hairColours`, `shirts`, `trousers`: colour choices as `[red, green, blue]`, each 0 to 255.
+
+## view.json
+
+- `ghostOpacity`: how visible the terrain above the cut level is, from 0 to 1.
+- `maxPixelRatio`: the most screen pixels drawn per CSS pixel. 2 is sharp; 1 is faster on a weak phone.

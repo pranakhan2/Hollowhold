@@ -3,11 +3,12 @@
 A voxel colony game for the browser. Mark areas to dig, flatten, fell or forage, lay out stockpiles, and a
 crew of four works it out between them.
 
-**Play:** open `index.html` in a browser with WebGL2 (desktop or phone). Once GitHub Pages is switched on,
-the latest version is also published at https://pranakhan2.github.io/Hollowhold/.
+**Play:** https://pranakhan2.github.io/Hollowhold/ in any browser with WebGL2 (desktop or phone). To run it
+locally, `npm run serve` and open http://localhost:8000; opening `index.html` straight from disk doesn't work.
 
 **Controls:** one finger (or left mouse) orbits, two fingers pan, pinch to zoom, twist to turn. Pick a Jobs or
 Zones tool and drag across the ground to mark an area. Lower the cut level in View to see inside the ground.
 
-**Develop:** no build step. `npm test` runs the simulation tests (Node 20 or later). See `CLAUDE.md` for the
-architecture, the rules the crew follows, and the roadmap.
+**Develop:** no build step. Code is in `src/` as ES modules; game settings are JSON in `config/` (see
+`config/README.md`). `npm test` runs the tests (Node 22 or later). See `CLAUDE.md` for the architecture, the rules
+the crew follows, and the roadmap.

@@ -1,0 +1,16 @@
+{ "kids": {
+  "material": { "name": "Materials", "cap": 5, "kids": {
+    "wood": { "name": "Wood", "kids": { "logs": { "name": "Logs", "m": 3, "cap": 3 } } },
+    "rock": { "name": "Rock", "kids": { "stone": { "name": "Stone", "m": 4 } } },
+    "ore":  { "name": "Ore", "kids": {
+      "coal": { "name": "Coal", "m": 5 },
+      "iron": { "name": "Iron ore", "m": 6 },
+      "gold": { "name": "Gold ore", "m": 7 } } } } },
+  "food": { "name": "Food", "edible": true, "nutrition": 1, "cap": 4, "kids": {
+    "plant": { "name": "Plant food", "kids": {
+      "fruit": { "name": "Fruit", "spoils": 600, "kids": { "berries": { "name": "Berries", "m": 9, "nutrition": 2 } } },
+      "vegetable": { "name": "Vegetables", "kids": {} },
+      "grain": { "name": "Grain", "kids": {} } } },
+    "animal": { "name": "Animal food", "kids": { "meat": { "name": "Meat", "kids": {} }, "fish": { "name": "Fish", "kids": {} } } },
+    "prepared": { "name": "Prepared meals", "kids": {} } } }
+} }

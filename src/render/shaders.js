@@ -1,0 +1,28 @@
+// The one shader program: terrain, models, leaves, water, ghost terrain and flat overlays.
+const VS=`#version 300 es
+layout(location=0) in vec3 aP;layout(location=1) in vec4 aC;layout(location=2) in vec4 aN;layout(location=3) in vec4 aI;layout(location=4) in vec4 aJ;
+uniform mat4 uM,uModel;uniform float uT,uWater;out vec3 vC,vN,vW,vO,vNo;out float vAo,vLeaf;
+mat3 rY(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
+mat3 rX(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}
+void main(){mat3 R=rY(aJ.z)*rX(aJ.y)*rY(-aJ.z)*rY(aJ.x);vec4 w=uModel*vec4(R*(aP*aI.w)+aI.xyz,1.);
+if(uWater>.5&&fract(w.y)>.5)w.y+=.05*sin(uT*1.6+w.x*.9+w.z*.7)+.03*sin(uT*2.3-w.z*1.3);
+vW=w.xyz;vC=aC.rgb*aJ.w;vAo=aC.a;vN=mat3(uModel)*(R*aN.xyz);vO=aP;vNo=aN.xyz;vLeaf=aN.w;gl_Position=uM*w;}`;
+const FS=`#version 300 es
+precision highp float;in vec3 vC,vN,vW,vO,vNo;in float vAo,vLeaf;
+uniform vec3 uEye,uSun,uFog,uFlatC,uChar[4];uniform int uNC;uniform float uAlpha,uFlat,uWater,uFogN,uFogF,uFade,uTex,uTexK,uGhost,uCut;uniform sampler2D uS;out vec4 o;
+void main(){if(uFlat>.5){o=vec4(uFlatC,uAlpha);return;}
+if(uFade>0.){float k=1.;for(int i=0;i<4;i++){if(i>=uNC)break;vec3 ab=uChar[i]-uEye;float t=clamp(dot(vW-uEye,ab)/dot(ab,ab),0.,1.);
+if(t<.97)k=min(k,smoothstep(uFade*.45,uFade,length(vW-uEye-ab*t)));}
+float h=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453);if(k<h)discard;}
+vec3 n=normalize(vN);float sun=max(dot(n,uSun),0.);float hemi=.5+.5*n.y;
+vec3 amb=mix(vec3(.36,.32,.28),vec3(.62,.70,.82),hemi);
+vec3 al=vC;if(uTex>.5&&vLeaf>.5){vec3 bw=pow(abs(normalize(vNo)),vec3(4.));bw/=bw.x+bw.y+bw.z;vec3 q=vO*uTexK;
+vec4 tx=texture(uS,q.zy)*bw.x+texture(uS,q.xz)*bw.y+texture(uS,q.xy)*bw.z;if(tx.a<.5)discard;al*=tx.rgb/max(tx.a,.5);}
+vec3 c=al*(amb*.8+vec3(1.,.95,.84)*sun*.72)*(.42+.58*vAo);
+if(uWater>.5){vec3 v=normalize(uEye-vW);float fr=pow(1.-max(dot(v,n),0.),3.);c=mix(c,uFog,fr*.32);
+c+=vec3(1.,.97,.9)*pow(max(dot(reflect(-uSun,n),v),0.),48.)*.45;}
+c=mix(c,uFog,smoothstep(uFogN,uFogF,length(vW-uEye)));
+if(uGhost>.5){c=mix(c,vec3(.8,.88,.95),.12);float side=1.-.35*abs(normalize(vN).y);o=vec4(c,uAlpha*side*(1.-.4*smoothstep(2.,30.,vW.y-uCut)));return;}
+o=vec4(c,uAlpha);}`;
+
+export{VS,FS};

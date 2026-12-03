@@ -1,0 +1,12 @@
+{
+  "trees": {
+    "heightScale": 0.78,
+    "canopyScale": 0.74,
+    "kinds": [
+      { "name": "Pine",  "height": 8.7, "radius": 2.1 },
+      { "name": "Oak",   "height": 6.6, "radius": 2.3 },
+      { "name": "Birch", "height": 7.4, "radius": 1.4 }
+    ]
+  },
+  "bushes": { "regrowSeconds": 90 }
+}

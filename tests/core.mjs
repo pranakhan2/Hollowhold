@@ -1,17 +1,14 @@
-// Loads the engine core (everything between /*CORE*/ and /*END CORE*/ in index.html) so it can run in Node
-// without a browser. When the code is split into modules, replace this with plain imports.
-import { readFileSync } from 'node:fs';
-
-const NAMES = ['generate', 'initWorldState', 'computeShade', 'label', 'search', 'workGoal', 'itemGoal', 'slotGoal',
-  'dig', 'addItem', 'placeAt', 'unplace', 'standable', 'setDes', 'topFirst', 'safeDig', 'floodReach', 'isBad',
-  'minable', 'roomFor', 'accepts', 'newSlot', 'reserveSlot', 'releaseSlot', 'slotType', 'freeSlots', 'mesh',
-  'ITEMS', 'CATS', 'CAP', 'isA', 'H', 'OP', 'D8'];
+// The engine core as one object, imported straight from the modules (no DOM or WebGL needed).
+import * as blocks from '../src/world/blocks.js';
+import * as gen from '../src/world/gen.js';
+import * as mesh from '../src/world/mesh.js';
+import * as path from '../src/sim/path.js';
+import * as items from '../src/sim/items.js';
+import * as jobs from '../src/sim/jobs.js';
+import * as models from '../src/models.js';
 
 export function loadCore() {
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const a = html.indexOf('/*CORE*/'), b = html.indexOf('/*END CORE*/');
-  if (a < 0 || b < 0) throw new Error('CORE markers not found in index.html');
-  return new Function(html.slice(a, b) + `\nreturn {${NAMES.join(',')}};`)();
+  return { ...blocks, ...gen, ...mesh, ...path, ...items, ...jobs, ...models };
 }
 
 // A fresh world with its job state, plus the spawn cell the game would use for the crew.

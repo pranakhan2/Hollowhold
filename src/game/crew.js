@@ -1,0 +1,117 @@
+// Citizens: spawning, choosing jobs, walking and working.
+import{CFG}from'../config.js';
+import{K,W,cits,msgT,sel,set}from'./state.js';
+import{HAIRS,humanGeo}from'../models.js';
+import{markDirty}from'../render/chunks.js';
+import{gl,mkModel}from'../render/gl.js';
+import{rebuildDes,rebuildSlots}from'../render/overlays.js';
+import{addItem,placeAt,releaseSlot,reserveSlot,roomFor,unplace}from'../sim/items.js';
+import{dig,floodReach,itemGoal,safeDig,slotGoal,workGoal}from'../sim/jobs.js';
+import{D8,search,settle,standable,treeAt}from'../sim/path.js';
+import{renderCard}from'../ui/card.js';
+import{buildPeople,say,status}from'../ui/status.js';
+import{mulberry}from'../util/math.js';
+import{DIG_T}from'../world/blocks.js';
+import{computeShade}from'../world/gen.js';
+const{size:CREW,walkSpeed:SPEED,drawScale:SCALE,work:WORK,jobs:JOBS,names:PNAMES,skins:SKINS,hairColours:HAIRC,shirts:SHIRTS,trousers:PANTS}=CFG.crew;
+const REGROW=CFG.nature.bushes.regrowSeconds;
+function spawnCrew(){
+  const N=W.N,c=N>>1;let sx=c,sz=c;
+  outer:for(let r=0;r<N;r++)for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;
+    const x=c+dx,z=c+dz;if(W.lab[x+N*z]===W.big&&W.hm[x+N*z]>W.sea){sx=x;sz=z;break outer}}
+  const home=[sx,W.hm[sx+N*sz]+1,sz],spots=[];
+  search(W,home,(x,y,z)=>{spots.push([x,y,z]);return spots.length>=40},null,3000);
+  for(const c of cits)for(const k in c.parts)gl.deleteVertexArray(c.parts[k].vao);
+  const r=mulberry(W.seed+7),pk=a=>a[r()*a.length|0],used=new Set();set.cits([]);
+  for(let n=0;n<CREW;n++){let name;do name=pk(PNAMES);while(used.has(name));used.add(name);
+    const look={skin:pk(SKINS),hair:pk(HAIRC),shirt:pk(SHIRTS),pants:pk(PANTS),style:pk(HAIRS)};
+    const p=(spots[n*9]||spots[spots.length-1]||home).slice(),parts=humanGeo(look);for(const k in parts)parts[k]=mkModel(parts[k],false);
+    cits.push({id:n,name,look,parts,c:p,px:p[0]+.5,py:p[1],pz:p[2]+.5,face:r()*6.28,path:null,pi:0,u:0,mode:'idle',job:null,phase:0,act:0,dur:1,idle:r()*4,scan:n*300,carry:null,moves:[]})}
+  buildPeople();
+}
+
+// jobs: claims stop two people taking the same block, tree, item or tile
+function release(c){const j=c.job;if(!j)return;
+  if(j.type==='mine'&&W.claim.get(j.i)===c.id)W.claim.delete(j.i);
+  if(j.type==='fell'&&j.t.claim===c.id)j.t.claim=null;
+  if(j.type==='forage'&&j.b.claim===c.id)j.b.claim=null;
+  if(j.type==='pick')j.it.res=false;if(j.type==='drop')releaseSlot(j.sl)}
+function done(c){c.job=null;c.mode='idle';c.idle=0;c.path=null;c.scan=0}
+function abort(c){release(c);if(c.job&&c.job.type==='fell'&&c.mode==='work')c.job.t.tilt=0;done(c)}
+function occFor(me){const s=new Set();for(const o of cits){if(o===me)continue;s.add(K(...o.c));if(o.path&&o.pi<o.path.length)s.add(K(...o.path[o.pi]))}return s}
+function go(c,job,r){c.job=job;
+  if(job.type==='mine'){W.claim.set(job.i,c.id);const p=W.part.get(job.i);if(p!==undefined&&!W.owner.has(p))W.owner.set(p,c.id)}
+  if(job.type==='fell')job.t.claim=c.id;if(job.type==='forage')job.b.claim=c.id;if(job.type==='pick')job.it.res=true;if(job.type==='drop')reserveSlot(job.sl,c.carry.type);
+  c.path=r.path;c.pi=0;c.u=0;c.mode='walk';if(!r.path.length)arrive(c)}
+function dropCarry(c,skip,now){const it=c.carry;if(!it)return;c.carry=null;it.x=c.c[0];it.z=c.c[2];it.y=settle(W,it.x,c.c[1],it.z);it.skip=skip?now+20000:0;placeAt(W,it)}
+function think(c,now){
+  if(W.des[K(c.c[0],c.c[1]-1,c.c[2])]&&!c.moves.length){stepAside(c);if(c.job)return true}
+  if(c.moves.length){const m=c.moves.shift(),r=search(W,c.c,(x,y,z)=>x===m[0]&&y===m[1]&&z===m[2],m);if(!r){say(`${c.name} can't get there`);return true}go(c,{type:'move'},r);return true}
+  if(c.carry){const t=c.carry.type,r=search(W,c.c,slotGoal(W,t,true),null,20000)||search(W,c.c,slotGoal(W,t,false));if(r){go(c,r.res,r);return true}dropCarry(c,true,now);say('No reachable stockpile space');return true}
+  if(c.scan>now)return false;
+  if(W.desSet.size||W.trees.some(t=>t.mark&&!t.gone&&!t.state&&t.claim==null)||W.bushes.some(b=>b.mark&&b.ripe&&!b.gone&&b.claim==null)){
+    const occ=occFor(c),mine=p=>{const o=W.owner.get(p);return o===undefined||o===c.id};
+    let r=W.part.size?search(W,c.c,workGoal(W,c.id,occ,i=>{const p=W.part.get(i);return p===undefined||mine(p)}),null,30000):null;
+    if(!r){for(const[p,o]of[...W.owner])if(o===c.id)W.owner.delete(p);r=search(W,c.c,workGoal(W,c.id,occ,null))}
+    if(r){go(c,r.res,r);return true}}
+  if(W.itemAt.size&&W.slots.size){const ok=roomFor(W);if(!ok||ok.size){const r=search(W,c.c,itemGoal(W,now,ok));if(r){go(c,r.res,r);return true}}}
+  c.scan=now+1200+Math.random()*800;return false;
+}
+function stepAside(o){if(o.mode==='walk'&&o.job?.type==='aside')return;const N=W.N;
+  for(const[dx,dz]of D8)for(const dy of[0,1,-1]){const x=o.c[0]+dx,y=o.c[1]+dy,z=o.c[2]+dz;if(!standable(W,x,y,z)||W.des[x+N*(z+N*(y-1))])continue;
+    const r=search(W,o.c,(a,b,e)=>a===x&&b===y&&e===z,[x,y,z],200);if(r){release(o);go(o,{type:'aside'},r);return}}}
+function faceTo(c,x,z){if(x!==c.c[0]||z!==c.c[2])c.face=Math.atan2(x-c.c[0],z-c.c[2])}
+function arrive(c){const j=c.job;c.path=null;
+  if(j.type==='mine'){if(!W.des[j.i])return done(c);c.mode='work';c.act=0;c.dur=DIG_T[W.vox[j.i]]||WORK.digSecondsFallback;faceTo(c,j.b[0],j.b[2])}
+  else if(j.type==='fell'){if(j.t.gone||!j.t.mark)return release(c),done(c);c.mode='work';c.act=0;c.dur=WORK.fellSeconds;faceTo(c,j.t.x,j.t.z)}
+  else if(j.type==='forage'){if(j.b.gone||!j.b.ripe||!j.b.mark)return release(c),done(c);c.mode='work';c.act=0;c.dur=WORK.forageSeconds;faceTo(c,j.b.x,j.b.z)}
+  else if(j.type==='pick'){j.it.res=false;unplace(W,j.it);c.carry=j.it;done(c)}
+  else if(j.type==='drop'){const it=c.carry;c.carry=null;releaseSlot(j.sl);it.x=c.c[0];it.y=c.c[1];it.z=c.c[2];placeAt(W,it);done(c)}
+  else done(c)}
+function fellDone(t){
+  t.gone=true;t.mark=false;t.claim=null;W.tgrid[t.x+W.N*t.z]=0;
+  let lx=Math.round(t.x+Math.sin(t.fd)*3*t.s),lz=Math.round(t.z+Math.cos(t.fd)*3*t.s);
+  if(lx<0||lz<0||lx>=W.N||lz>=W.N||W.hm[lx+W.N*lz]<W.sea||treeAt(W,lx,lz)){lx=t.x;lz=t.z}
+  const it=addItem(W,'logs',lx,W.hm[lx+W.N*lz]+1,lz);it.rot=t.fd+Math.PI/2;
+  computeShade(W);markDirty(t.x,t.z,6);if(sel&&sel.t===t){set.sel(null);renderCard()}
+}
+function finishDig(j){const[x,y,z]=j.b;dig(W,x,y,z);markDirty(x,z,1);rebuildDes();rebuildSlots();
+  if(sel&&sel.type==='block'&&sel.x===x&&sel.y===y&&sel.z===z){set.sel(null);renderCard()}}
+function step(c,dt,now){
+  if(c.mode==='walk'){
+    c.phase+=dt*9;const[nx,ny,nz]=c.path[c.pi],p=c.c;
+    if(c.u===0&&!standable(W,nx,ny,nz)){abort(c);return}
+    const L=(nx!==p[0]&&nz!==p[2])?1.414:1;c.u+=dt*SPEED/L;
+    const want=Math.atan2(nx-p[0],nz-p[2]);let df=want-c.face;df=Math.atan2(Math.sin(df),Math.cos(df));c.face+=df*Math.min(1,dt*12);
+    const u=Math.min(c.u,1);c.px=p[0]+.5+(nx-p[0])*u;c.pz=p[2]+.5+(nz-p[2])*u;c.py=p[1]+(ny-p[1])*u+(ny!==p[1]?Math.sin(Math.PI*u)*.35:0);
+    if(c.u>=1){c.c=[nx,ny,nz];c.u=0;c.pi++;
+      if(c.job.type==='wander'&&(c.moves.length||W.desSet.size))done(c);
+      else if(c.pi>=c.path.length)arrive(c)}
+  }else if(c.mode==='work'){
+    const j=c.job,p=(c.act%.85)/.85;
+    if(j.type==='mine'){if(!W.des[j.i])return done(c);
+      const top=j.i+W.N*W.N,occ=cits.find(o=>o!==c&&K(...o.c)===top);c.act=occ?Math.min(c.act,c.dur*.95):c.act+dt;
+      if(occ){c.wait=(c.wait||0)+dt;if(occ.mode==='idle'||occ.job?.type==='wander')stepAside(occ);if(c.wait>JOBS.giveUpSeconds){c.wait=0;release(c);c.scan=now+1500;return done(c)}}else c.wait=0;
+      if(c.act>=c.dur){if(!(W.force&&W.force.has(j.i))&&!safeDig(W,c.c,j.b)){(W.bad||(W.bad=new Map())).set(j.i,now);release(c);return done(c)}finishDig(j);done(c)}}
+    else if(j.type==='forage'){c.act+=dt;const b=j.b;if(b.gone||!b.ripe||!b.mark){release(c);return done(c)}
+      if(c.act>=c.dur){b.ripe=false;b.regrow=W.time+REGROW;addItem(W,'berries',b.x,b.y,b.z);W.bushDirty=true;release(c);done(c)}}
+    else{c.act+=dt;const t=j.t;if(!t.mark){t.tilt=0;release(c);return done(c)}
+      t.fd=Math.atan2(t.x-c.c[0],t.z-c.c[2]);t.tilt=p>.72?.045*Math.sin((p-.72)/.28*Math.PI):0;
+      if(c.act>=c.dur){t.state=1;t.ft=0;t.tilt=0;done(c)}}
+  }else if(!think(c,now)){
+    c.idle+=dt;if(c.idle>5){c.idle=Math.random()*2;const r=Math.random;for(let k=0;k<12;k++){const x=c.c[0]+(r()*13|0)-6,z=c.c[2]+(r()*13|0)-6;if(x<0||z<0||x>=W.N||z>=W.N)continue;const y=W.hm[x+W.N*z]+1;
+      if(Math.abs(y-c.c[1])<5&&standable(W,x,y,z)){const res=search(W,c.c,(a,b,e)=>a===x&&b===y&&e===z,[x,y,z],3000);if(res){go(c,{type:'wander'},res);break}}}}
+  }
+}
+let statusT=0;
+function update(dt,now){
+  if(!W||!cits.length)return;W.now=now;W.time+=dt;
+  for(const b of W.bushes)if(!b.ripe&&!b.gone&&W.time>=b.regrow){b.ripe=true;W.bushDirty=true}
+  for(const t of W.trees)if(t.state===1){t.ft+=dt;const k=Math.min(1,t.ft/1.15);t.tilt=1.5*k*k+(t.ft>1.15?Math.sin((t.ft-1.15)*14)*.05*Math.max(0,1-(t.ft-1.15)*3):0);if(t.ft>1.9){t.state=2;fellDone(t)}}
+  if(!W.reachT||now-W.reachT>3000){W.reachT=now;if(W.desSet.size)floodReach(W,cits.map(c=>c.c))}
+  for(const c of cits)step(c,dt,now);
+  if(msgT>0){set.msgT(msgT-dt);if(msgT<=0)status()}
+  if((statusT-=dt)<0){statusT=.3;status()}
+}
+
+export{CREW,SPEED,SCALE,JOBS,spawnCrew,release,done,abort,occFor,go,dropCarry,think,stepAside,faceTo,arrive,fellDone,finishDig,step,update};
