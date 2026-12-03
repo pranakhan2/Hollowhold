@@ -1,6 +1,7 @@
 // The status pill, the job and stock summaries in the Jobs and Zones sheets, and the people list.
 import { W, cits, follow, msg, msgT, set, speed } from '../game/state.js';
 import { cam } from '../render/camera.js';
+import { DECORATIONS } from '../sim/build.js';
 import { BUILDS, CAP, CATS, ITEMS, freeSlots } from '../sim/items.js';
 import { isBad } from '../sim/jobs.js';
 import { NAMES } from '../world/blocks.js';
@@ -35,7 +36,10 @@ function activity(person) {
     } else if (job.type === 'fell') text = working ? 'Chopping a tree' : 'Walking to a tree';
     else if (job.type === 'forage') text = working ? 'Picking berries' : 'Heading to a berry bush';
     else if (job.type === 'pick') text = `Fetching ${itemName(job.it.type)}` + (job.forBuild ? ' to build with' : '');
-    else if (job.type === 'build' && person.carry) {
+    else if (job.type === 'build' && DECORATIONS[job.m.type]) {
+      const fitting = NAMES[DECORATIONS[job.m.type]].toLowerCase();
+      text = working ? `Fitting a ${fitting}` : `Going to fit a ${fitting}`;
+    } else if (job.type === 'build' && person.carry) {
       text = working ? `Building ${NAMES[BUILDS[person.carry.type]].toLowerCase()}` : `Carrying ${itemName(person.carry.type)} to build`;
     }
     else if (job.type === 'drop') text = `Hauling ${itemName(person.carry.type)}`;
@@ -84,9 +88,9 @@ function status() {
   updatePeopleRows();
 }
 
-/** ", waiting for stone" when marked cells wait for material that isn't anywhere (dig or fell to get more). */
+/** ", waiting for stone" when marked cells (not doors or windows, which need nothing) wait for material that isn't anywhere (dig or fell to get more). */
 function materialShortage() {
-  const needed = new Set([...W.build.values()].map((mark) => mark.type));
+  const needed = new Set([...W.build.values()].map((mark) => mark.type).filter((type) => !DECORATIONS[type]));
   const carried = new Set(cits.map((person) => person.carry).filter(Boolean));
   for (const item of W.items) if (!carried.has(item)) needed.delete(item.type);
   for (const item of carried) needed.delete(item.type);

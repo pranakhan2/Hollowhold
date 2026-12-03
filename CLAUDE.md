@@ -45,7 +45,7 @@ them is a possible later pass.
 - **Game shell:** `game/state.js` (shared state), `game/crew.js` (wraps `sim/crew.js` with 3D models, redraws and
   the status pill),
   `game/world.js` (`build`, cut level), `render/` (WebGL setup, shaders, camera, chunks, overlays, picking,
-  the frame loop) and `ui/` (status pill, card, sheets, tools, input, control wiring).
+  doors and windows (`fittings.js`), the frame loop) and `ui/` (status pill, card, sheets, tools, input, control wiring).
 - **Shared state:** `W`, `cut`, `sel`, `follow`, `cits`, `tool`, `drag`, `speed`, `depth`, `msg` live in
   `game/state.js`. Other modules import and read them directly (ES live bindings), but must change them
   through `set.<name>(value)`, because imported bindings are read-only. Module-private state (camera, chunks,
@@ -59,7 +59,8 @@ them is a possible later pass.
   `game/saves.js` keeps slots in IndexedDB (`auto` every minute and when the app is hidden, plus slots 1 to 3), and
   the game opens on the autosave if there is one. Any change to what a save holds must bump `SAVE_VERSION` and keep
   loading the previous version, or players lose their colonies; `tests/save.test.mjs` checks a save round trip.
-  Format 2 (2026-12-03) added build marks; `restore` loads formats `OLDEST_LOADABLE` (1) to `SAVE_VERSION`.
+  Format 2 (2026-12-03) added build marks, format 3 closed shutters; `restore` loads formats `OLDEST_LOADABLE` (1)
+  to `SAVE_VERSION`.
 - `window.__lab` (in `start.js`) is a debug hook for poking at the game from the console or a browser test.
 
 ## Config
@@ -72,9 +73,11 @@ tuning values there rather than as literals in code; keep structural constants (
 ## World and data model
 
 - Voxel grid `W.vox` (Uint8Array), index `x + N*(z + N*y)`, height `H = 96`, sizes 64/96/128/192 (default 192).
-  Block ids: `AIR STONE DIRT GRASS SAND GRAVEL SNOW WATER COAL IRON GOLD BEDROCK CLAY BRICK WOOD`; `OP[b]` is 1 for
-  opaque solids. `BRICK` (stone bricks) and `WOOD` (wooden planks) are only ever built, never generated; the shader
-  draws them as brick courses and boards.
+  Block ids: `AIR STONE DIRT GRASS SAND GRAVEL SNOW WATER COAL IRON GOLD BEDROCK CLAY BRICK WOOD DOOR WINDOW`;
+  `OP[b]` is 1 for opaque solids, `PASS[b]` 1 for what people walk through (air and doors). `BRICK` (stone bricks)
+  and `WOOD` (wooden planks) are only ever built, never generated; the shader draws them as brick courses and boards.
+  `DOOR` and `WINDOW` are neither opaque nor solid: the mesher skips them and `render/fittings.js` draws them as
+  models. A window can't be walked through or stood on.
 - Generation is deterministic per seed: domain-warped fbm continents, ridged mountains, river channels carved to
   the water level, slope- and height-based surface blocks, caves, ore blobs. Defaults: mountains 20, water 25,
   forest 40, rivers 70.
@@ -124,6 +127,12 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
   tile, bush or marked work, so wall tops get finished and rings close into sealed rooms, but nobody and nothing is
   walled in and the world is never split. Checked when chosen and again when the block goes down. Built blocks give
   their item back every time they are dug.
+- **Doors and windows** are decorations (`DECORATIONS`, `blockFor` in `sim/build.js`): marked like other builds
+  (type `door` or `window`) but fitted without material. A door needs a floor under it; a window, like a block,
+  support below or beside it. They don't count as solid for `W.hm` or sky light. `W.decor` is the set of door and
+  window cells (rebuilt from `vox` on load) and `W.shut` the windows with closed shutters (saved, format 3); `dig()`
+  clears both. Which way a fitting faces is not stored: `facing()` in `render/fittings.js` works it out each frame
+  from the wall around it (a window's outside is its more open side). Door swings are drawing state only.
 - **Stockpiles:** one item type per tile, up to that item's `cap` (logs 3, berries 4, stone and ore 5). Haulers fill
   partly used tiles of the same type first.
 
@@ -183,7 +192,9 @@ prepared meals) are placeholders.
   stone or wood; marks show as faint blue boxes. A single tap marks the cell in front of the tapped face (picking
   reports `face`, the outward normal), so tapping the side of a wall or cliff builds against it: that is how stairs
   are made by hand. Cancel unmarks them, Stop all clears them. A height-3 wall needs
-  somewhere higher to stand: people reach one block up.
+  somewhere higher to stand: people reach one block up. Build with Door or Window marks one block (the height
+  chips are ignored); tap the floor of a gap in a wall. A door opens for whoever walks through, away from them. A
+  window's card has Open shutters / Close shutters; a door's or window's card offers Take out (it drops nothing).
 - **Fell:** trees come down in one piece and leave logs. **Forage:** marked bushes stay marked, so the crew comes back
   to each bush when it ripens again (`REGROW` 90 s; picking takes 1.6 s and gives one basket of berries).
 - **Drops:** stone gives a stone item half the time, ore always drops, dirt, sand, grass and clay drop nothing. Stone
@@ -200,6 +211,8 @@ prepared meals) are placeholders.
   shares one level, so raising it floods everywhere at once.
 - Water doesn't flow and blocks don't fall: dig beside a lake and the water stays put; undercut blocks float.
 - With one block of headroom, heads clip through the ceiling at tunnel mouths.
+- Doors and windows let sky light through whether shutters are open or closed, so closing them changes only the
+  look. A door or window set in the corner of a wall may face the wrong way (facing() guesses from its neighbours).
 - Tapping a block under water selects the water; the selection box is hard to see when zoomed far out.
 - Ghost view: water above the cut is left out, and trees, bushes and items above the cut are hidden rather than ghosted.
 - Tree canopies have three times the triangles and read the texture three times per pixel. If dense forest stutters
@@ -231,16 +244,18 @@ prepared meals) are placeholders.
    inward, with the same safety check as digging). Headroom stays one block (decided 2026-12-03).
    - ~~First, simple building~~ (done 2026-12-03): the Build tool, stone bricks and wooden planks (see "Building"
      under the rules). Blocks attach to the side of others (2026-12-03), so stairs, ledges and bridges are built
-     by hand. Next: doors (a sealed room can't be entered yet).
+     by hand. ~~Doors and windows with shutters~~ (done 2026-12-03, decorations that cost nothing for now).
    - **Later, decorations and fittings:**
      - **Torches** to light dark areas: a placed item on a wall or floor. They need local light; the simplest fit is
        baking it into vertex colours like sky light (spread a few blocks, redone when a torch is placed or removed),
        plus a warm flicker in the shader. They matter most once day and night (5) makes nights dark.
-     - **Windows with wooden shutters** set into walls: a block type that lets light through (and counts as open for
-       sky light), with shutters that open and close.
      - **Flooring:** planks or paving laid on the top face of a floor block, changing how it looks (and perhaps
        walking speed) without changing the block grid.
-     - Further fittings (doors, furniture) later. Each new kind of placed object goes into the save (bump `SAVE_VERSION`).
+     - Further fittings (furniture) later. Each new kind of placed object goes into the save (bump `SAVE_VERSION`).
+   - **Hit points (planned, the owner's note of 2026-12-03):** every block type will get hit points, so enemies can
+     attack and destroy walls, doors and windows once enemies exist. Likely shape: an `hp` per block in
+     `config/blocks.json`, and a sparse damage map (cell to damage taken) in the world and the save, so undamaged
+     blocks cost nothing. Doors and windows may then need a material cost too.
 4. Water flow, falling unsupported blocks, more citizens and skills. (Saving and loading: done 2026-12-02.)
 5. **Day and night, weather** (planned, not started). Hook: `updateSky(t)` in `render/sky.js`. Day and night moves
    `sky.sun` and blends `zenith`, `horizon` and `sunColour` over the day, and the terrain lighting and fog follow

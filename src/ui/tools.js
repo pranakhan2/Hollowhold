@@ -3,8 +3,8 @@ import { CREW, JOBS, abort } from '../game/crew.js';
 import { K, W, buildHeight, buildShape, buildType, cits, cut, depth, drag, set, tool } from '../game/state.js';
 import { prevF, prevV } from '../render/gl.js';
 import { boxFill, boxLines, rebuildMarks, rebuildSlots } from '../render/overlays.js';
-import { markBuild, unmarkBuild } from '../sim/build.js';
-import { BUILDS, ITEMS, accepts, newSlot, placeAt } from '../sim/items.js';
+import { DECORATIONS, blockFor, markBuild, unmarkBuild } from '../sim/build.js';
+import { ITEMS, accepts, newSlot, placeAt } from '../sim/items.js';
 import { setDes } from '../sim/jobs.js';
 import { standable, treeAt } from '../sim/path.js';
 import { AIR, H, NAMES, OP, WATER, minable } from '../world/blocks.js';
@@ -31,7 +31,9 @@ const TOOLINFO = {
     verb: 'build',
     col: [0.45, 0.78, 1],
     hint: () =>
-      `Drag across the ground to build ${builtName()} ${buildHeight} high` +
+      DECORATIONS[buildType]
+        ? `Tap the floor of a gap in a wall to fit a ${builtName()} there; no material needed`
+        : `Drag across the ground to build ${builtName()} ${buildHeight} high` +
       (buildShape === 'outline' ? ', around the edges only' : '') +
       '; tap the side of a block to build against it',
   },
@@ -47,8 +49,11 @@ const TOOLINFO = {
   unzone: { name: 'Remove zone', verb: 'remove tiles', col: [0.95, 0.3, 0.3], hint: () => 'Drag over stockpile tiles to remove them' },
 };
 
-/** What the Build tool builds, in words: "stone bricks" or "wooden planks". */
-const builtName = () => NAMES[BUILDS[buildType]].toLowerCase();
+/** What the Build tool builds, in words: "stone bricks", "wooden planks", "wooden door" or "window". */
+const builtName = () => NAMES[blockFor(buildType)].toLowerCase();
+
+/** How many cells high the Build tool marks: doors and windows are one block. */
+const markHeight = () => (DECORATIONS[buildType] ? 1 : buildHeight);
 
 /** Switches to tool `name` ('inspect' for none). Any other tool clears the selection and closes the sheets. */
 function setTool(name) {
@@ -225,7 +230,7 @@ function markable(x, y, z) {
  */
 function buildAgainst(region, hit) {
   const [x, y, z] = cellInFront(hit);
-  for (let level = y; level < y + buildHeight && markable(x, level, z); level++) {
+  for (let level = y; level < y + markHeight() && markable(x, level, z); level++) {
     if (markBuild(W, K(x, level, z), buildType)) region.count++;
   }
   reportMarked(region.count);
@@ -243,7 +248,7 @@ function buildRegion(region, forEachColumn) {
     if (buildShape === 'outline' && inside) return;
     const top = colTop(x, z);
     if (top < 1) return;
-    for (let y = top + 1; y <= top + buildHeight && markable(x, y, z); y++) {
+    for (let y = top + 1; y <= top + markHeight() && markable(x, y, z); y++) {
       if (W.build.size >= JOBS.maxMarkedBlocks) {
         region.overLimit = true;
         return;
@@ -260,7 +265,7 @@ function reportMarked(n) {
     say('Nothing to build on there');
     return;
   }
-  const inStock = W.items.some((item) => item.type === buildType);
+  const inStock = DECORATIONS[buildType] || W.items.some((item) => item.type === buildType);
   const where = buildType === 'logs' ? 'fell trees' : 'dig stone';
   say(`Marked ${n} to build` + (inStock ? '' : ` · no ${ITEMS[buildType].name.toLowerCase()} yet: ${where}`));
 }
@@ -348,11 +353,11 @@ function preview() {
   } else if (tool === 'build' && sameBlock(a, b)) {
     // a tap: the cell in front of the tapped face, and the ones above it
     const [x, y, z] = cellInFront(a);
-    showPreview([x, y, z], [x + 1, y + buildHeight, z + 1], `lift your finger to ${TOOLINFO[tool].verb} here`);
+    showPreview([x, y, z], [x + 1, y + markHeight(), z + 1], `lift your finger to ${TOOLINFO[tool].verb} here`);
     return;
   } else if (tool === 'build') {
     bottom = low + 1;
-    top = high + 1 + buildHeight;
+    top = high + 1 + markHeight();
   } else if (tool === 'pile' || tool === 'unzone') {
     bottom = a.y + 1;
     top = a.y + 1.1;

@@ -3,7 +3,7 @@
 // Vertex attributes, shared by everything drawn with the main program:
 //   0 position (3 floats), 1 colour (4 bytes, alpha is AO), 2 normal (4 bytes, the 4th is a flag or material),
 //   3 and 4 per-instance data for instanced models: (x, y, z, scale) and (turn, tilt, fall direction, tint).
-import { basketGeo, brickGeo, itemGeo, treeGeo } from '../models.js';
+import { basketGeo, brickGeo, doorGeo, itemGeo, shutterGeo, treeGeo, windowFrameGeo } from '../models.js';
 import { $ } from '../ui/dom.js';
 import { mulberry, smooth } from '../util/math.js';
 import { noiseVolume } from '../world/noise.js';
@@ -123,11 +123,12 @@ function mkModel(model, instanced) {
 }
 
 // The instanced models, by index: 0 to 3 trees (pine, oak, birch) and log piles, 4 to 7 stone, coal, iron and gold
-// heaps, 8 stone bricks on a stockpile, 9 a basket of berries.
+// heaps, 8 stone bricks on a stockpile, 9 a basket of berries, 10 a door, 11 a window frame, 12 a shutter.
 const models = [0, 1, 2, 3].map((kind) => mkModel(treeGeo(kind), true));
 for (const type of ['stone', 'coal', 'iron', 'gold']) models.push(mkModel(itemGeo(type), true));
 models.push(mkModel(brickGeo(), true));
 models.push(mkModel(basketGeo(), true));
+for (const model of [doorGeo(), windowFrameGeo(), shutterGeo()]) models.push(mkModel(model, true));
 
 const LEAF_TEXTURE_SIZE = 16;
 

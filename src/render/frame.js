@@ -14,6 +14,7 @@ import { clamp } from '../util/math.js';
 import { H, OP } from '../world/blocks.js';
 import { FOV, cam, camD, eyeOf, groundAt, pan, updateCamera, zoom } from './camera.js';
 import { chunks, flushDirty } from './chunks.js';
+import { collectFittings } from './fittings.js';
 import { ID4, U, buildV, bushBare, bushRipe, cv, dVao, desV, gl, lineV, models, pg, prevF, prevV, slotV, texBare, texCanopy, texRipe } from './gl.js';
 import { RX4, RY4, S4, T4, lookAt, mul, persp } from './mat.js';
 import { rebuildBushes } from './overlays.js';
@@ -165,13 +166,13 @@ function frame(nowMs) {
   gl.viewport(0, 0, width, height);
   gl.clearColor(horizon[0], horizon[1], horizon[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  if (W) drawWorld(time, width / height);
+  if (W) drawWorld(time, width / height, dt);
   // "meshing" also holds the sound and camera work, which is small next to rebuilding a chunk
   recordFrame(nowMs, meshStart - simStart, drawStart - meshStart, performance.now() - drawStart);
   requestAnimationFrame(frame);
 }
 
-function drawWorld(time, aspect) {
+function drawWorld(time, aspect, dt) {
   const eye = eyeOf();
   // the near plane moves in with the camera, so close-ups don't clip, and out with it, for depth precision
   const viewProjection = mul(persp(FOV, aspect, clamp(camD * 0.2, 0.04, 0.3), 5000), lookAt(eye, [cam.tx, cam.ty, cam.tz]));
@@ -206,6 +207,7 @@ function drawWorld(time, aspect) {
 
   const shown = cits.filter((person) => vis(person.c[1]));
   collectInstances(shown, time);
+  collectFittings(W, instances, shown, vis, dt);
   const fadeCount = setFadePeople(shown, time);
   drawInstances(fadeCount);
   drawBushes();

@@ -1,4 +1,4 @@
-// Low-poly model builders for trees, items and people. Plain arrays, no WebGL.
+// Low-poly model builders for trees, items, doors and windows, and people. Plain arrays, no WebGL.
 import { clamp, cross, dot, nrm, rnd3 } from './util/math.js';
 import { TREE_KX, TREE_KY } from './world/gen.js';
 
@@ -271,6 +271,57 @@ function brickGeo() {
   return model;
 }
 
+// Doors, window frames and shutters are drawn turned and swung about a hinge, so each model has its hinge edge on
+// the y axis and extends along +x, one cell (or half a cell, for a shutter) wide, centred on z = 0.
+const DOOR_BOARDS = [[132, 92, 54], [122, 84, 50], [140, 98, 58]];
+const DOOR_BATTEN = [108, 74, 44];
+const DOOR_HANDLE = [60, 56, 52];
+const DOOR_THICKNESS = 0.08;
+
+/** A plank door: three upright boards held by two battens, with a handle on both faces. */
+function doorGeo() {
+  const model = new Geo();
+  model.ao = (y) => 0.75 + 0.25 * clamp(y / 0.4, 0, 1);
+  const half = DOOR_THICKNESS / 2;
+  const BOARD = 0.32;
+  for (let i = 0; i < 3; i++) model.box(0.02 + i * BOARD, 0, -half, 0.02 + (i + 1) * BOARD - 0.01, 0.98, half, DOOR_BOARDS[i]);
+  for (const y of [0.2, 0.74]) {
+    model.box(0.06, y, -half - 0.03, 0.92, y + 0.09, -half, DOOR_BATTEN);
+    model.box(0.06, y, half, 0.92, y + 0.09, half + 0.03, DOOR_BATTEN);
+  }
+  model.box(0.82, 0.46, -half - 0.07, 0.88, 0.52, half + 0.07, DOOR_HANDLE);
+  return model;
+}
+
+const FRAME_WOOD = [150, 110, 68];
+const FRAME_SILL = [128, 92, 56];
+
+/** A window frame filling a cell's opening: four sides, a sill sticking out a little, and a cross of glazing bars. */
+function windowFrameGeo() {
+  const model = new Geo();
+  const DEPTH = 0.11;
+  const SIDE = 0.1;
+  model.box(0, 0, -DEPTH, 1, SIDE, DEPTH + 0.06, FRAME_SILL);
+  model.box(0, 1 - SIDE, -DEPTH, 1, 1, DEPTH, FRAME_WOOD);
+  model.box(0, SIDE, -DEPTH, SIDE, 1 - SIDE, DEPTH, FRAME_WOOD);
+  model.box(1 - SIDE, SIDE, -DEPTH, 1, 1 - SIDE, DEPTH, FRAME_WOOD);
+  model.box(0.475, SIDE, -0.025, 0.525, 1 - SIDE, 0.025, FRAME_WOOD);
+  model.box(SIDE, 0.475, -0.025, 1 - SIDE, 0.525, 0.025, FRAME_WOOD);
+  return model;
+}
+
+const SHUTTER_BOARDS = [[96, 120, 82], [88, 112, 76]];
+
+/** One wooden shutter, half a window wide: two boards and a diagonal brace, painted green. */
+function shutterGeo() {
+  const model = new Geo();
+  const half = 0.025;
+  model.box(0.01, 0.02, -half, 0.245, 0.98, half, SHUTTER_BOARDS[0]);
+  model.box(0.255, 0.02, -half, 0.49, 0.98, half, SHUTTER_BOARDS[1]);
+  for (const y of [0.16, 0.76]) model.box(0.04, y, half, 0.46, y + 0.08, half + 0.025, [76, 98, 66]);
+  return model;
+}
+
 /** A basket heaped with berries. */
 function basketGeo() {
   const model = new Geo();
@@ -398,4 +449,4 @@ function humanArm(look, tool) {
   return arm;
 }
 
-export { Geo, treeGeo, brickGeo, basketGeo, itemGeo, HAIRS, humanGeo };
+export { Geo, treeGeo, brickGeo, basketGeo, itemGeo, doorGeo, windowFrameGeo, shutterGeo, HAIRS, humanGeo };

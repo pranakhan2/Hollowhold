@@ -8,7 +8,7 @@ import { treeBox } from '../render/pick.js';
 import { CAP, ITEMS, slotType } from '../sim/items.js';
 import { isBad, setDes } from '../sim/jobs.js';
 import { walkable } from '../sim/path.js';
-import { NAMES, minable } from '../world/blocks.js';
+import { NAMES, WINDOW, minable } from '../world/blocks.js';
 import { TK } from '../world/gen.js';
 import { $ } from './dom.js';
 import { activity, setFollow, status } from './status.js';
@@ -139,7 +139,10 @@ function showTree(tree, { title, detail, addAction }) {
   });
 }
 
-/** A block: where it is, what lies on it, and Send, Dig anyway and Dig or Cancel dig buttons where they apply. */
+/**
+ * A block: where it is, what lies on it, and Send, Dig anyway, Dig or Cancel dig, and for a window Open or Close
+ * shutters buttons where they apply.
+ */
 function showBlock(block, { title, detail, addAction }) {
   const { x, y, z } = block;
   const aboveWater = y - W.sea;
@@ -181,9 +184,18 @@ function showBlock(block, { title, detail, addAction }) {
       renderCard();
     });
   }
+  if (block.b === WINDOW) {
+    const closed = W.shut.has(cell);
+    addAction(closed ? 'Open shutters' : 'Close shutters', () => {
+      if (closed) W.shut.delete(cell);
+      else W.shut.add(cell);
+      renderCard();
+    });
+  }
   if (minable(block.b)) {
+    const removeVerb = W.decor.has(cell) ? 'Take out' : 'Dig block';
     addAction(
-      W.des[cell] ? 'Cancel dig' : 'Dig block',
+      W.des[cell] ? 'Cancel dig' : removeVerb,
       () => {
         setDes(W, cell, !W.des[cell]);
         rescanEveryone();
