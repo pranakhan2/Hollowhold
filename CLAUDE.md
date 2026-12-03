@@ -27,9 +27,10 @@ when a trade-off exists.
 `index.html` holds only the markup and CSS. `src/main.js` checks for WebGL2 and then loads `src/start.js`.
 **Code style (the owner's rule, 2026-12-03): formatted, human-readable, self-documenting code.** One statement per
 line, normal indentation, descriptive names for functions, variables and parameters, small functions, and comments
-that explain why rather than what. Most existing modules still use the dense, minified-style lines inherited from
-the prototype; don't add more code in that style. New code is written readably, and dense code is reformatted when
-it is reworked.
+that explain why rather than what. The whole code base (src, tests, scripts, the CSS) was reformatted this way on
+2026-12-03, behaviour-neutral; keep it that way. Exported names were kept, so a few short shared names remain from
+the prototype (`W`, `K`, `OP`, `D8`, `TK`, the mesh buffer's `p c n i nv ni`, uniform names like `uM`); renaming
+them is a possible later pass.
 
 - **Engine core, no DOM or WebGL** (the tests import these directly through `tests/core.mjs`):
   `util/math.js`, `world/noise.js`, `world/blocks.js` (ids, colours, dig times and drops), `world/gen.js`,
