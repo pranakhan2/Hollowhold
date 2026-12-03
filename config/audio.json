@@ -1,4 +1,6 @@
 {
+  "music": "audio/Gentle Counterpoint.mp3",
+  "musicVolume": 25,
   "effectsVolume": 70,
   "ambienceVolume": 50,
   "hearingDistance": 30,
@@ -13,5 +15,5 @@
     "forage": { "volume": 0.4,  "cooldown": 0.1,  "maxVoices": 2 },
     "drop":   { "volume": 0.4,  "cooldown": 0.08, "maxVoices": 2 }
   },
-  "ambience": { "wind": 0.5, "birds": 0.35, "drips": 0.3 }
+  "ambience": { "wind": 0.25, "birds": 0.35, "drips": 0.3 }
 }

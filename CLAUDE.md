@@ -38,7 +38,7 @@ Modules use minified-style dense lines, as the prototype did; keep that style wh
   through `set.<name>(value)`, because imported bindings are read-only. Module-private state (camera, chunks,
   open sheet) is changed only inside its own module.
 - **Sound:** the crew code calls `emit(type, x, y, z, kind)` (`sim/events.js`); `audio/audio.js` drains that queue
-  each frame and synthesises every sound with Web Audio, so there are no audio files. To add a sound, emit a new
+  each frame and synthesises every sound with Web Audio; only the background music (`audio/`) is a file. To add a sound, emit a new
   event, add a recipe in `RECIPES` and an entry in `config/audio.json` (`tests/audio.test.mjs` checks they match).
   Sound starts on the first tap (browsers require it) and pauses when the page is hidden.
 - **Saves:** `sim/save.js` turns a world and its people into plain data and back (a full snapshot, not seed plus

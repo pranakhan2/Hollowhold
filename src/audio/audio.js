@@ -1,4 +1,4 @@
-// Sound. Effects are synthesised with Web Audio (no audio files), placed by distance and screen side, and capped so a
+// Sound. Background music loops from config/audio.json's file. Effects are synthesised with Web Audio (no audio files), placed by distance and screen side, and capped so a
 // busy crew at 4x doesn't turn into noise. Ambience follows the view: wind on high ground, birds near forest, drips
 // when the cut level is underground. Settings are in config/audio.json; the player's volumes are kept on the device.
 import{CFG}from'../config.js';
@@ -11,21 +11,33 @@ import{$}from'../ui/dom.js';
 import{placeSound}from'./space.js';
 
 const A=CFG.audio,KEY='hollowhold.audio',HARD=new Set([STONE,COAL,IRON,GOLD]);
-let ctx=null,fx,amb,noise,windLevel,ambT=0,birdT=3,dripT=2,forest=0,under=false;
+let ctx=null,fx,amb,noise,music=null,musicGain=null,windLevel,ambT=0,birdT=3,dripT=2,forest=0,under=false;
 const last={},live={};
-const vol={effects:A.effectsVolume,ambience:A.ambienceVolume};
+const vol={music:A.musicVolume,effects:A.effectsVolume,ambience:A.ambienceVolume};
 try{Object.assign(vol,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch{}
 
 // browsers only allow sound after the player touches the page, so start on the first tap or key
 function unlock(){
-  if(ctx){if(ctx.state==='suspended'&&!document.hidden)ctx.resume();return}
+  if(ctx){if(ctx.state==='suspended'&&!document.hidden)ctx.resume();playMusic();return}
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
   ctx=new AC();fx=ctx.createGain();amb=ctx.createGain();fx.connect(ctx.destination);amb.connect(ctx.destination);applyVolume();
   noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  startWind();
+  startWind();startMusic();
 }
+// The track is fetched whole (so the service worker can cache it for offline play) and looped through a media element,
+// which streams the decoding instead of holding minutes of raw audio in a phone's memory. Phones only start it from a
+// tap, so playMusic() runs again on every tap until it is playing.
+function startMusic(){
+  if(music||!A.music)return;music=new Audio();music.loop=true;
+  musicGain=ctx.createGain();ctx.createMediaElementSource(music).connect(musicGain);musicGain.connect(ctx.destination);applyVolume();
+  fetch(encodeURI(A.music)).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.blob()})
+    .then(b=>{music.src=URL.createObjectURL(b);playMusic()}).catch(e=>console.warn('No music:',e.message));
+}
+function playMusic(){if(music&&music.src&&music.paused&&vol.music>0&&!document.hidden)music.play().catch(()=>{})}
 const level=v=>(v/100)**2;
-function applyVolume(){if(!ctx)return;fx.gain.value=level(vol.effects);amb.gain.value=level(vol.ambience)}
+// music is linear (25 = a quarter of full volume); effects and ambience use a curve that suits fine control
+function applyVolume(){if(!ctx)return;fx.gain.value=level(vol.effects);amb.gain.value=level(vol.ambience);
+  if(musicGain){musicGain.gain.value=vol.music/100;if(vol.music>0)playMusic();else music.pause()}}
 function setVolume(k,v){vol[k]=v;try{localStorage.setItem(KEY,JSON.stringify(vol))}catch{}applyVolume()}
 
 // ---- building blocks: a burst of filtered noise, and a tone sliding from f0 to f1 ----
@@ -97,8 +109,8 @@ function audioFrame(dt){
 
 function initAudio(){
   for(const ev of['pointerdown','pointerup','touchend','keydown'])addEventListener(ev,unlock,{passive:true});
-  document.addEventListener('visibilitychange',()=>{if(!ctx)return;if(document.hidden)ctx.suspend();else ctx.resume()});
-  for(const[k,id]of[['effects','sfx'],['ambience','amb']]){const r=$(id),l=()=>{$('v-'+id).textContent=r.value};
+  document.addEventListener('visibilitychange',()=>{if(!ctx)return;if(document.hidden){ctx.suspend();music?.pause()}else{ctx.resume();playMusic()}});
+  for(const[k,id]of[['music','mus'],['effects','sfx'],['ambience','amb']]){const r=$(id),l=()=>{$('v-'+id).textContent=r.value};
     r.value=vol[k];l();r.addEventListener('input',()=>{l();setVolume(k,+r.value)})}
 }
 export{initAudio,audioFrame,setVolume};

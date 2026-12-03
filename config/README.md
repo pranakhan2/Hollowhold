@@ -56,8 +56,11 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
 
 ## audio.json
 
-All sounds are made in code, so there are no sound files. The player's own volume choices are saved on the device
-and override `effectsVolume` and `ambienceVolume`, which only set the starting values (0 to 100).
+Effects and ambience are made in code; only the music is a file. The player's own volume choices are saved on the
+device and override `musicVolume`, `effectsVolume` and `ambienceVolume`, which only set the starting values (0 to 100).
+
+- `music`: the track that loops in the background, as a path from the game's folder. Leave it out for no music.
+  Music volume is linear: 25 plays it at a quarter of full volume.
 
 - `hearingDistance`: how far from the camera, in blocks, a sound stays at full volume. Smaller makes the crew quieter
   when you zoom out.

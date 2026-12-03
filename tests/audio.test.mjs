@@ -2,7 +2,7 @@
 // tool strikes must fire once per swing, and distance and side must set volume and pan the right way.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { CFG } from '../src/config.js';
 import { struck } from '../src/sim/events.js';
 import { placeSound } from '../src/audio/space.js';
@@ -15,7 +15,8 @@ test('every event the crew emits has sound settings, and every setting has an ev
     assert.ok(e.volume > 0 && e.volume <= 1, `${k} volume`);
     assert.ok(e.cooldown >= 0 && Number.isInteger(e.maxVoices) && e.maxVoices >= 1, `${k} limits`);
   }
-  for (const k of ['effectsVolume', 'ambienceVolume']) assert.ok(CFG.audio[k] >= 0 && CFG.audio[k] <= 100, k);
+  for (const k of ['musicVolume', 'effectsVolume', 'ambienceVolume']) assert.ok(CFG.audio[k] >= 0 && CFG.audio[k] <= 100, k);
+  if (CFG.audio.music) assert.ok(existsSync(new URL('../' + CFG.audio.music, import.meta.url)), `music file ${CFG.audio.music} exists`);
 });
 
 test('a tool strike sounds exactly once per 0.85 s swing, at any frame rate and game speed', () => {

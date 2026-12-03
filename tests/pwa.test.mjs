@@ -23,5 +23,5 @@ test('page head and service worker only point at files that exist', () => {
 
 test('the Pages deploy copies everything the game loads', () => {
   const step = read('.github/workflows/ci.yml').toString().match(/cp -R ([^&\n]+) _site\//)[1].split(/\s+/);
-  for (const p of ['index.html', 'manifest.webmanifest', 'sw.js', 'icons', 'src', 'config']) assert.ok(step.includes(p), `deploy copies ${p}`);
+  for (const p of ['index.html', 'manifest.webmanifest', 'sw.js', 'icons', 'audio', 'src', 'config']) assert.ok(step.includes(p), `deploy copies ${p}`);
 });
