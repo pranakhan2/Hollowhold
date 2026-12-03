@@ -5,7 +5,7 @@ import{boxLines,rebuildDes}from'../render/overlays.js';
 import{treeBox}from'../render/pick.js';
 import{CAP,ITEMS,slotType}from'../sim/items.js';
 import{isBad,setDes}from'../sim/jobs.js';
-import{standable}from'../sim/path.js';
+import{walkable}from'../sim/path.js';
 import{$}from'./dom.js';
 import{activity,setFollow,status}from'./status.js';
 import{TOOLINFO,setTool}from'./tools.js';
@@ -36,7 +36,7 @@ function renderCard(extra){
   b.textContent=NAMES[s.b]+(W.des[i]?' · marked to dig':'');
   sp.textContent=`x ${s.x} · z ${s.z} · level ${s.y} (${rel>=0?'+':''}${rel} vs water)`+(sl?` · stockpile: ${sl.items.length?`${sl.items.length} of ${CAP[slotType(sl)]} ${ITEMS[slotType(sl)].name.toLowerCase()} piles`:'empty'}`:'')+(loose?` · ${loose.length} loose item${loose.length>1?'s':''}`:'');
   boxLines(lineV,[s.x-.02,s.y-.02,s.z-.02],[s.x+1.02,s.y+1.02,s.z+1.02]);
-  if(standable(W,s.x,s.y+1,s.z)){const who=follow||nearest(s.x,s.z);if(who)act(`Send ${who.name}`,()=>{who.moves.push([s.x,s.y+1,s.z]);if(who.job&&who.job.type==='wander')done(who);who.scan=0;status()})}
+  if(walkable(W,s.x,s.y+1,s.z)){const who=follow||nearest(s.x,s.z);if(who)act(`Send ${who.name}`,()=>{who.moves.push([s.x,s.y+1,s.z]);if(who.job&&who.job.type==='wander')done(who);who.scan=0;status()})}
   if(W.des[i]&&isBad(W,i)&&!(W.force&&W.force.has(i))){b.textContent=NAMES[s.b]+' · kept as a step';act('Dig anyway',()=>{(W.force||(W.force=new Set())).add(i);W.bad.delete(i);for(const c of cits)c.scan=0;status();renderCard()})}
   if(minable(s.b))act(W.des[i]?'Cancel dig':'Dig block',()=>{setDes(W,i,!W.des[i]);for(const c of cits)c.scan=0;rebuildDes();status();renderCard()},!W.des[i]);
 }

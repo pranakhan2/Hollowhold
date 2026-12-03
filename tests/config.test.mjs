@@ -33,7 +33,7 @@ test('crew: enough distinct names, and every palette has colours', () => {
     assert.ok(c[k].length > 0, k);
     for (const col of c[k]) assert.ok(col.length === 3 && col.every(v => v >= 0 && v <= 255), `${k} colour ${col}`);
   }
-  for (const v of [...Object.values(c.work), ...Object.values(c.jobs), c.walkSpeed, c.drawScale]) assert.ok(v > 0);
+  for (const v of [...Object.values(c.work), ...Object.values(c.jobs), c.walkSpeed, c.swimSpeed, c.swimCost, c.swimSink, c.drawScale]) assert.ok(v > 0);
 });
 
 test('world defaults sit inside the World panel ranges', () => {

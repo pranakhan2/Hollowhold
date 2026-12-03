@@ -19,7 +19,7 @@ test('every path step is a legal move', () => {
     for (const q of r.path) {
       assert.equal(Math.max(Math.abs(q[0] - p[0]), Math.abs(q[2] - p[2])), 1, 'one cell sideways per step');
       assert.ok(Math.abs(q[1] - p[1]) <= 1, 'climb or drop at most one block');
-      assert.ok(C.standable(W, ...q));
+      assert.ok(C.walkable(W, ...q));
       p = q;
     }
   }

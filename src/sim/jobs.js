@@ -1,6 +1,6 @@
 // Job state, digging, the dig safety rules and the goal tests people search for.
 import{accepts,addItem,placeAt,slotType}from'./items.js';
-import{D8,GRAB,REACH,search,settle,standable,treeAt}from'./path.js';
+import{D8,GRAB,REACH,search,settle,standable,swimmable,treeAt,walkable}from'./path.js';
 import{rnd3}from'../util/math.js';
 import{AIR,DROP,H,OP,minable}from'../world/blocks.js';
 function initWorldState(W){const{N}=W;W.des=new Uint8Array(N*N*H);W.desSet=new Set();W.desTop=new Int16Array(N*N).fill(-1);W.claim=new Map();W.part=new Map();W.owner=new Map();W.gid=0;
@@ -30,7 +30,7 @@ function dig(W,x,y,z){
 }
 // Digging B can only remove the walkable cell on top of B, and every path through that cell enters and leaves through its
 // neighbours, which sit from B's level up to two above. So if every neighbouring cell reachable before is still reachable afterwards, nothing anywhere gets cut off.
-function localCells(W,b){const N=W.N,t=[];for(let dy=-1;dy<=2;dy++)for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const x=b[0]+dx,y=b[1]+dy,z=b[2]+dz;if(standable(W,x,y,z))t.push(x+N*(z+N*y))}return t}
+function localCells(W,b){const N=W.N,t=[];for(let dy=-1;dy<=2;dy++)for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const x=b[0]+dx,y=b[1]+dy,z=b[2]+dz;if(walkable(W,x,y,z))t.push(x+N*(z+N*y))}return t}
 function reachable(W,S,keys,lim){const N=W.N,need=new Set(keys),got=new Set();if(!need.size)return got;
   search(W,S,(x,y,z)=>{const k=x+N*(z+N*y);if(need.has(k)){got.add(k);if(got.size===need.size)return true}return false},null,lim);return got}
 function safeDig(W,S,b){const N=W.N,i=b[0]+N*(b[2]+N*b[1]),old=W.vox[i],before=reachable(W,S,localCells(W,b),5000);
@@ -38,7 +38,7 @@ function safeDig(W,S,b){const N=W.N,i=b[0]+N*(b[2]+N*b[1]),old=W.vox[i],before=r
   const ok=reachable(W,S,after,5000).size===after.length;W.vox[i]=old;return ok}
 // a block is workable when nobody else claimed it, nobody stands on it, nothing marked above it nearby, and digging it strands no one
 const isBad=(W,i)=>{const t=W.bad&&W.bad.get(i);return t!==undefined&&(W.now||0)-t<4000};
-function workGoal(W,me,occ,pref){const N=W.N,NN=N*N,bad=W.bad||(W.bad=new Map());let checks=0;return(x,y,z)=>{
+function workGoal(W,me,occ,pref){const N=W.N,NN=N*N,bad=W.bad||(W.bad=new Map());let checks=0;return(x,y,z)=>{if(swimmable(W,x,y,z))return null;
   const fl=x+N*(z+N*(y-1)),fc=W.claim.get(fl);if(fc!==undefined&&fc!==me)return null;
   for(const[dx,dy,dz]of REACH){const bx=x+dx,by=y+dy,bz=z+dz;if(bx<0||bz<0||bx>=N||bz>=N||by<0||by>=H)continue;const i=bx+N*(bz+N*by);
     if(!W.des[i]||isBad(W,i))continue;const cl=W.claim.get(i);if(cl!==undefined&&cl!==me)continue;
@@ -48,7 +48,7 @@ function workGoal(W,me,occ,pref){const N=W.N,NN=N*N,bad=W.bad||(W.bad=new Map())
   if(!pref)for(const[dx,dz]of D8){const t=treeAt(W,x+dx,z+dz);if(t&&t.mark&&!t.state&&(t.claim==null||t.claim===me)&&Math.abs(t.y-y)<=1)return{type:'fell',t}}
   if(!pref&&W.bushAt.size)for(const[dx,dy,dz]of GRAB){const b=W.bushAt.get((x+dx)+N*((z+dz)+N*(y+dy)));if(b&&b.mark&&b.ripe&&(b.claim==null||b.claim===me))return{type:'forage',b}}
   return null}}
-function itemGoal(W,now,ok){const N=W.N;return(x,y,z)=>{
+function itemGoal(W,now,ok){const N=W.N;return(x,y,z)=>{if(swimmable(W,x,y,z))return null;
   for(const[dx,dy,dz]of GRAB){const bx=x+dx,by=y+dy,bz=z+dz;if(bx<0||bz<0||bx>=N||bz>=N||by<0||by>=H)continue;const a=W.itemAt.get(bx+N*(bz+N*by));
     if(a)for(const it of a)if(!it.res&&it.skip<=now&&(!ok||ok.has(it.type)))return{type:'pick',it}}
   return null}}

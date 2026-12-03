@@ -13,6 +13,7 @@ function activity(c){const j=c.job;let a='Idle';
     else if(j.type==='pick')a=`Fetching ${ITEMS[j.it.type].name.toLowerCase()}`;
     else if(j.type==='drop')a=`Hauling ${ITEMS[c.carry.type].name.toLowerCase()}`;
     else if(j.type==='move')a='Walking';else if(j.type==='wander')a='Wandering';else if(j.type==='aside')a='Stepping aside'}
+  if(c.sink>.5&&c.mode==='walk')a=!j||j.type==='move'||j.type==='wander'?'Swimming':a+', swimming';
   return a}
 // stock grouped by catalogue branch, e.g. "Food › Plant food › Fruit: 4 berries"
 function stockText(){const by=new Map();

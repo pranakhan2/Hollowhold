@@ -43,6 +43,9 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
 
 - `size`: how many people start in a new world. `names` needs at least this many different names.
 - `walkSpeed`: blocks per second. `drawScale`: how big people are drawn.
+- `swimSpeed`: blocks per second across the top layer of water. `swimCost`: how much a swum step counts against a
+  walked one when choosing a path (2.5 means a bridge up to two and a half times longer is taken instead).
+  `swimSink`: how far a swimmer floats below their usual height, in blocks (0.85 puts the water line about chest-high).
 - `work`: seconds to fell a tree, pick a bush, and dig a block that has no `digTime`.
 - `jobs.giveUpSeconds`: how long a digger waits for someone to step off a block before giving the job up.
 - `jobs.maxMarkedBlocks`: the most blocks that can be marked for digging at once.

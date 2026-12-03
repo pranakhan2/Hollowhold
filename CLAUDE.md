@@ -73,6 +73,10 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
 - **Movement:** a cell is standable when it is air (not water), the block below is solid, and no tree stands
   there. People step up or down at most one block; diagonals only on the level, without cutting corners.
   Headroom is one block, so a one-level dig makes a walkable tunnel (the owner chose this, matching DF).
+- **Swimming:** the top layer of water (air right above a water block, `swimmable`) can be crossed but not stood on
+  (`walkable` = standable or swimmable). Swimming is slower (`swimSpeed`) and costs more in pathfinding (`swimCost`),
+  so short bridges win. Nobody drowns. Nobody digs, fells, forages or picks things up from the water, and stockpiles
+  need standable ground. `c.sink` (0 to 1) eases a person down into the water for drawing.
 - **Dig safety (`safeDig`):** digging block B removes only the walkable cell on top of B, and every path through
   that cell enters and leaves through cells from B's level to two above it. So a dig is allowed only if every
   one of those neighbouring cells reachable before is still reachable afterwards. This exactly preserves global

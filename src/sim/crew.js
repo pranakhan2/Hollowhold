@@ -8,17 +8,17 @@ import{HAIRS}from'../models.js';
 import{emit,struck}from'./events.js';
 import{addItem,placeAt,releaseSlot,reserveSlot,roomFor,unplace}from'./items.js';
 import{dig,floodReach,itemGoal,safeDig,slotGoal,workGoal}from'./jobs.js';
-import{D8,search,settle,standable,treeAt}from'./path.js';
+import{D8,search,settle,standable,swimmable,treeAt,walkable}from'./path.js';
 import{mulberry}from'../util/math.js';
 import{DIG_T}from'../world/blocks.js';
 import{computeShade}from'../world/gen.js';
-const{size:CREW,walkSpeed:SPEED,work:WORK,jobs:JOBS,names:PNAMES,skins:SKINS,hairColours:HAIRC,shirts:SHIRTS,trousers:PANTS}=CFG.crew;
+const{size:CREW,walkSpeed:SPEED,swimSpeed:SWIM,work:WORK,jobs:JOBS,names:PNAMES,skins:SKINS,hairColours:HAIRC,shirts:SHIRTS,trousers:PANTS}=CFG.crew;
 const REGROW=CFG.nature.bushes.regrowSeconds;
 function createCrew(W,hooks={},people=null){
   const say=hooks.say||(()=>{}),dug=hooks.dug||(()=>{}),felled=hooks.felled||(()=>{}),rand=hooks.rand||Math.random;
   const K=(x,y,z)=>x+W.N*(z+W.N*y),cits=[];
   // saved people (from sim/save.js restore) load idle where they stood; otherwise four new people spawn near the middle
-  if(people)for(const p of people)cits.push({id:p.id,name:p.name,look:p.look,parts:null,c:p.c.slice(),px:p.c[0]+.5,py:p.c[1],pz:p.c[2]+.5,face:p.face,
+  if(people)for(const p of people)cits.push({id:p.id,name:p.name,look:p.look,parts:null,c:p.c.slice(),px:p.c[0]+.5,py:p.c[1],pz:p.c[2]+.5,sink:swimmable(W,...p.c)?1:0,face:p.face,
     path:null,pi:0,u:0,mode:'idle',job:null,phase:0,act:0,dur:1,idle:0,scan:p.id*300,carry:p.carry,moves:p.moves.map(m=>m.slice())});
   else{
     const N=W.N,c=N>>1;let sx=c,sz=c;
@@ -30,7 +30,7 @@ function createCrew(W,hooks={},people=null){
     for(let n=0;n<CREW;n++){let name;do name=pk(PNAMES);while(used.has(name));used.add(name);
       const look={skin:pk(SKINS),hair:pk(HAIRC),shirt:pk(SHIRTS),pants:pk(PANTS),style:pk(HAIRS)};
       const p=(spots[n*9]||spots[spots.length-1]||home).slice();
-      cits.push({id:n,name,look,parts:null,c:p,px:p[0]+.5,py:p[1],pz:p[2]+.5,face:r()*6.28,path:null,pi:0,u:0,mode:'idle',job:null,phase:0,act:0,dur:1,idle:r()*4,scan:n*300,carry:null,moves:[]})}
+      cits.push({id:n,name,look,parts:null,c:p,px:p[0]+.5,py:p[1],pz:p[2]+.5,sink:0,face:r()*6.28,path:null,pi:0,u:0,mode:'idle',job:null,phase:0,act:0,dur:1,idle:r()*4,scan:n*300,carry:null,moves:[]})}
   }
   // jobs: claims stop two people taking the same block, tree, item or tile
   function release(c){const j=c.job;if(!j)return;
@@ -60,7 +60,7 @@ function createCrew(W,hooks={},people=null){
     c.scan=now+1200+rand()*800;return false;
   }
   function stepAside(o){if(o.mode==='walk'&&o.job?.type==='aside')return;const N=W.N;
-    for(const[dx,dz]of D8)for(const dy of[0,1,-1]){const x=o.c[0]+dx,y=o.c[1]+dy,z=o.c[2]+dz;if(!standable(W,x,y,z)||W.des[x+N*(z+N*(y-1))])continue;
+    for(const[dx,dz]of D8)for(const dy of[0,1,-1]){const x=o.c[0]+dx,y=o.c[1]+dy,z=o.c[2]+dz;if(!walkable(W,x,y,z)||W.des[x+N*(z+N*(y-1))])continue;
       const r=search(W,o.c,(a,b,e)=>a===x&&b===y&&e===z,[x,y,z],200);if(r){release(o);go(o,{type:'aside'},r);return}}}
   function faceTo(c,x,z){if(x!==c.c[0]||z!==c.c[2])c.face=Math.atan2(x-c.c[0],z-c.c[2])}
   function arrive(c){const j=c.job;c.path=null;
@@ -81,10 +81,10 @@ function createCrew(W,hooks={},people=null){
   function step(c,dt,now){
     if(c.mode==='walk'){
       c.phase+=dt*9;const[nx,ny,nz]=c.path[c.pi],p=c.c;
-      if(c.u===0&&!standable(W,nx,ny,nz)){abort(c);return}
-      const L=(nx!==p[0]&&nz!==p[2])?1.414:1;c.u+=dt*SPEED/L;
+      if(c.u===0&&!walkable(W,nx,ny,nz)){abort(c);return}
+      const s0=swimmable(W,...p)?1:0,s1=swimmable(W,nx,ny,nz)?1:0,L=(nx!==p[0]&&nz!==p[2])?1.414:1;c.u+=dt*(s0||s1?SWIM:SPEED)/L;
       const want=Math.atan2(nx-p[0],nz-p[2]);let df=want-c.face;df=Math.atan2(Math.sin(df),Math.cos(df));c.face+=df*Math.min(1,dt*12);
-      const u=Math.min(c.u,1);c.px=p[0]+.5+(nx-p[0])*u;c.pz=p[2]+.5+(nz-p[2])*u;c.py=p[1]+(ny-p[1])*u+(ny!==p[1]?Math.sin(Math.PI*u)*.35:0);
+      const u=Math.min(c.u,1);c.sink=s0+(s1-s0)*u;c.px=p[0]+.5+(nx-p[0])*u;c.pz=p[2]+.5+(nz-p[2])*u;c.py=p[1]+(ny-p[1])*u+(ny!==p[1]?Math.sin(Math.PI*u)*.35:0);
       if(c.u>=1){c.c=[nx,ny,nz];c.u=0;c.pi++;
         if(c.job.type==='wander'&&(c.moves.length||W.desSet.size))done(c);
         else if(c.pi>=c.path.length)arrive(c)}

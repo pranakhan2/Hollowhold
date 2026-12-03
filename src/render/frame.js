@@ -13,14 +13,17 @@ import{keys}from'../ui/input.js';
 import{TOOLINFO}from'../ui/tools.js';
 import{clamp,nrm}from'../util/math.js';
 import{H,OP}from'../world/blocks.js';
-const SKY=[.66,.80,.89],SUN=nrm([.45,.8,.3]),GHOST=CFG.view.ghostOpacity;
+const SINK=CFG.crew.swimSink,SKY=[.66,.80,.89],SUN=nrm([.45,.8,.3]),GHOST=CFG.view.ghostOpacity;
 // render
 const inst=models.map(()=>[]);
 function drawModel(m,M){gl.uniformMatrix4fv(U.uModel,false,M);gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,0,m.count)}
 function drawFlat(v,mode,c,a){if(!v.n)return;gl.uniform3f(U.uFlatC,c[0],c[1],c[2]);gl.uniform1f(U.uAlpha,a);gl.bindVertexArray(v.vao);gl.drawArrays(mode,0,v.n)}
-function drawCitizen(c){const P=c.parts,walk=c.mode==='walk',sw=walk?Math.sin(c.phase)*.6:0,bob=walk?Math.abs(Math.sin(c.phase))*.04:0,work=c.mode==='work';
-  const B=mul(mul(T4(c.px,c.py,c.pz),RY4(c.face)),S4(SCALE)),Bb=mul(B,T4(0,bob,0));
+// a swimmer (c.sink 0..1, eased in and out by the crew step) floats with the water line about chest-high and bobs
+const sunk=(c,t)=>{const k=c.sink||0;return k?-SINK*k+.04*k*Math.sin(t*2.2+c.id*1.7):0};
+function drawCitizen(c,t){const P=c.parts,swim=(c.sink||0)>.5&&c.mode!=='work',walk=c.mode==='walk'&&!swim,sw=walk?Math.sin(c.phase)*.6:swim?Math.sin(c.phase*1.4)*.25:0,bob=walk?Math.abs(Math.sin(c.phase))*.04:0,work=c.mode==='work';
+  const B=mul(mul(T4(c.px,c.py+sunk(c,t),c.pz),RY4(c.face)),S4(SCALE)),Bb=mul(B,T4(0,bob,0));
   let ar=walk?-sw*.8:0,al=walk?sw*.8:0;
+  if(swim){const a=c.phase*.7;ar=-1.6+1.2*Math.sin(a);al=-1.6+1.2*Math.sin(a+Math.PI)}
   if(work&&c.job.type==='forage'){ar=-1.3+.35*Math.sin(c.act*9);al=-1.3+.35*Math.sin(c.act*9+2)}
   else if(work){const p=(c.act%.85)/.85;ar=p<.72?-1-1.8*(p/.72):-2.8+1.8*((p-.72)/.28);al=ar*.35}
   if(c.carry){ar=al=-1.25}
@@ -59,9 +62,9 @@ function frame(nowMs){
       else if(f.type==='logs')for(let k=0;k<n;k++)inst[3].push(x,y+k*.37,z,.42,(k%2)*Math.PI/2,0,0,1);
       else for(let k=0;k<n;k++){const p=ORE[k];inst[ITEMS[f.type].m].push(x+p[0],y+(k===4?.16:0),z+p[1],f.type==='berries'?.78:.6,k*1.3,0,0,1)}}
     const shown=cits.filter(c=>vis(c.c[1]));
-    for(const c of shown)if(c.carry)inst[ITEMS[c.carry.type].m].push(c.px+Math.sin(c.face)*.45,c.py+.62,c.pz+Math.cos(c.face)*.45,.42,c.face+Math.PI/2,0,0,1);
+    for(const c of shown)if(c.carry)inst[ITEMS[c.carry.type].m].push(c.px+Math.sin(c.face)*.45,c.py+.62+sunk(c,t),c.pz+Math.cos(c.face)*.45,.42,c.face+Math.PI/2,0,0,1);
     // leaves turn see-through only along the line from the camera to each visible citizen
-    let nc=0;for(const c of shown){if(nc>=4)break;fadePos[nc*3]=c.px;fadePos[nc*3+1]=c.py+.7;fadePos[nc*3+2]=c.pz;nc++}
+    let nc=0;for(const c of shown){if(nc>=4)break;fadePos[nc*3]=c.px;fadePos[nc*3+1]=c.py+.7+sunk(c,t);fadePos[nc*3+2]=c.pz;nc++}
     gl.uniform3fv(U.uChar,fadePos);gl.uniform1i(U.uNC,nc);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texCanopy);gl.uniform1i(U.uS,0);gl.uniform1f(U.uTexK,1.7);
     for(let k=0;k<models.length;k++){const m=models[k],n=inst[k].length/8;if(!n)continue;gl.uniform1f(U.uFade,k<3&&nc?2.2+camD*.025:0);gl.uniform1f(U.uTex,k<3?1:0);
@@ -70,7 +73,7 @@ function frame(nowMs){
     if(bushRipe.count||bushBare.count){gl.disable(gl.CULL_FACE);gl.uniform1f(U.uTex,1);gl.uniform1f(U.uTexK,1);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(U.uS,0);
       for(const[m,tx]of[[bushRipe,texRipe],[bushBare,texBare]])if(m.count){gl.bindTexture(gl.TEXTURE_2D,tx);gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,0,m.count)}
       gl.uniform1f(U.uTex,0);gl.enable(gl.CULL_FACE)}
-    for(const c of shown)drawCitizen(c);
+    for(const c of shown)drawCitizen(c,t);
     gl.uniformMatrix4fv(U.uModel,false,ID4);gl.bindVertexArray(null);
     // overlays
     gl.uniform1f(U.uFlat,1);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
@@ -78,7 +81,7 @@ function frame(nowMs){
     drawFlat(slotV,gl.TRIANGLES,[.95,.72,.35],.5);
     gl.disable(gl.CULL_FACE);drawFlat(desV,gl.TRIANGLES,[1,.45,.12],.42);
     gl.uniform3f(U.uFlatC,0,0,0);gl.uniform1f(U.uAlpha,.3);gl.bindVertexArray(dVao);
-    for(const c of shown){gl.uniformMatrix4fv(U.uModel,false,new Float32Array(T4(c.px,Math.round(c.py),c.pz)));gl.drawArrays(gl.TRIANGLE_FAN,0,16)}
+    for(const c of shown){if(c.sink>.5)continue;gl.uniformMatrix4fv(U.uModel,false,new Float32Array(T4(c.px,Math.round(c.py),c.pz)));gl.drawArrays(gl.TRIANGLE_FAN,0,16)}
     if(follow&&vis(follow.c[1])){gl.uniform3f(U.uFlatC,1,.55,.2);gl.uniform1f(U.uAlpha,.55);gl.uniformMatrix4fv(U.uModel,false,new Float32Array(mul(T4(follow.px,Math.round(follow.py)+.01,follow.pz),S4(1.35))));gl.drawArrays(gl.TRIANGLE_FAN,0,16)}
     gl.uniformMatrix4fv(U.uModel,false,ID4);gl.disable(gl.POLYGON_OFFSET_FILL);gl.enable(gl.CULL_FACE);
     if(sel&&tool==='inspect'&&sel.type!=='cit')drawFlat(lineV,gl.LINES,[1,.55,.2],1);
