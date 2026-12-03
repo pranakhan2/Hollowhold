@@ -277,6 +277,20 @@
     font-size: 13px;
     color: var(--dim);
   }
+  .perf {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 14px;
+    margin: 0;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .perf dt {
+    color: var(--dim);
+  }
+  .perf dd {
+    margin: 0;
+  }
   .check {
     display: flex;
     align-items: center;
@@ -505,6 +519,13 @@
 
 <section class="sheet" id="s-debug" aria-label="Debug">
   <div class="shead"><h2>Debug</h2><button class="x" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <dl class="perf">
+    <dt>Frame</dt><dd id="perf-frame">Measuring…</dd>
+    <dt>Sim</dt><dd id="perf-sim">–</dd>
+    <dt>Meshing</dt><dd id="perf-mesh">–</dd>
+    <dt>Drawing</dt><dd id="perf-draw">–</dd>
+  </dl>
+  <p class="sub">Averages over the last second. Sim is the crew and the world, meshing rebuilds changed terrain, drawing is the work of sending it to the graphics chip. A frame much longer than those three together means the graphics chip is the limit.</p>
   <label class="check"><input type="checkbox" id="dbg-swim" checked>Swimming</label>
   <p class="sub">Off: people only walk on land. Anyone already in the water stays put until they can step out.</p>
 </section>

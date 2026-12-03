@@ -8,6 +8,7 @@ import { SCALE, update } from '../game/crew.js';
 import { W, cits, cut, drag, follow, sel, speed, tool, vis } from '../game/state.js';
 import { ITEMS } from '../sim/items.js';
 import { keys } from '../ui/input.js';
+import { recordFrame } from '../ui/perf.js';
 import { TOOLINFO } from '../ui/tools.js';
 import { clamp } from '../util/math.js';
 import { H, OP } from '../world/blocks.js';
@@ -139,7 +140,9 @@ function frame(nowMs) {
   const dt = Math.min(MAX_FRAME_SECONDS, lastSeconds ? time - lastSeconds : 0);
   lastSeconds = time;
   handleKeys();
+  const simStart = performance.now();
   for (let i = 0; i < speed; i++) update(dt, nowMs);
+  const meshStart = performance.now();
   audioFrame(dt);
   moveFocus(dt);
   updateCamera(dt);
@@ -147,6 +150,7 @@ function frame(nowMs) {
     flushDirty();
     if (W.bushDirty) rebuildBushes();
   }
+  const drawStart = performance.now();
 
   const pixelRatio = Math.min(devicePixelRatio || 1, CFG.view.maxPixelRatio);
   const width = Math.round(cv.clientWidth * pixelRatio);
@@ -161,6 +165,8 @@ function frame(nowMs) {
   gl.clearColor(horizon[0], horizon[1], horizon[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   if (W) drawWorld(time, width / height);
+  // "meshing" also holds the sound and camera work, which is small next to rebuilding a chunk
+  recordFrame(nowMs, meshStart - simStart, drawStart - meshStart, performance.now() - drawStart);
   requestAnimationFrame(frame);
 }
 

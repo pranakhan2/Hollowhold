@@ -169,7 +169,8 @@ prepared meals) are placeholders.
 - **Drops:** stone gives a stone item half the time, ore always drops, dirt, sand, grass and clay drop nothing. Stone
   is drawn as brick layers, logs as criss-cross piles, ore as heaps.
 - **UI:** opening World, Jobs or Zones turns off the active tool; View, People and Debug can stay open while working.
-  Debug holds test switches (for now: swimming). It is in the dock only with `?debug` in the address
+  Debug holds test switches (for now: swimming) and a frame-time readout (`ui/perf.js`: fps, and the average ms
+  spent on the sim, meshing and drawing; a frame much longer than those together means the GPU is the limit). It is in the dock only with `?debug` in the address
   (http://localhost:8000/?debug), and its saved settings only apply then. With someone
   followed, tapping a block offers to send them there; otherwise the nearest free person goes.
 
