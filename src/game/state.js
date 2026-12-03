@@ -13,6 +13,9 @@ let drag = null; // the region being dragged out with a tool
 let msg = ''; // a short message in the status pill
 let msgT = 0; // seconds the message keeps showing
 let depth = 1; // how many blocks deep the Dig tool digs
+let buildType = 'stone'; // the item type the Build tool builds from (stone or logs)
+let buildHeight = 1; // how many blocks high the Build tool builds
+let buildShape = 'solid'; // 'solid' fills the dragged area, 'outline' only its edges (walls)
 
 const set = {
   speed: (value) => {
@@ -48,6 +51,15 @@ const set = {
   depth: (value) => {
     depth = value;
   },
+  buildType: (value) => {
+    buildType = value;
+  },
+  buildHeight: (value) => {
+    buildHeight = value;
+  },
+  buildShape: (value) => {
+    buildShape = value;
+  },
 };
 
 /** Whether layer y is shown (at or below the cut level, or the cut is above everything). */
@@ -56,4 +68,4 @@ const vis = (y) => !W || cut >= W.maxY || y <= cut;
 /** The index of cell (x, y, z) in the world's arrays. */
 const K = (x, y, z) => x + W.N * (z + W.N * y);
 
-export { speed, W, cut, sel, follow, cits, tool, drag, msg, msgT, depth, set, vis, K };
+export { speed, W, cut, sel, follow, cits, tool, drag, msg, msgT, depth, buildType, buildHeight, buildShape, set, vis, K };

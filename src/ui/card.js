@@ -3,7 +3,7 @@
 import { done } from '../game/crew.js';
 import { K, W, cits, follow, sel, set, tool } from '../game/state.js';
 import { lineV } from '../render/gl.js';
-import { boxLines, rebuildDes } from '../render/overlays.js';
+import { boxLines, rebuildMarks } from '../render/overlays.js';
 import { treeBox } from '../render/pick.js';
 import { CAP, ITEMS, slotType } from '../sim/items.js';
 import { isBad, setDes } from '../sim/jobs.js';
@@ -187,7 +187,7 @@ function showBlock(block, { title, detail, addAction }) {
       () => {
         setDes(W, cell, !W.des[cell]);
         rescanEveryone();
-        rebuildDes();
+        rebuildMarks();
         status();
         renderCard();
       },

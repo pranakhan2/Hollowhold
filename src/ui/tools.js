@@ -1,12 +1,13 @@
 // Job and zone tools: drag across the world to define a region, and the tool's job is applied to it on release.
 import { CREW, JOBS, abort } from '../game/crew.js';
-import { K, W, cits, cut, depth, drag, set, tool } from '../game/state.js';
+import { K, W, buildHeight, buildShape, buildType, cits, cut, depth, drag, set, tool } from '../game/state.js';
 import { prevF, prevV } from '../render/gl.js';
-import { boxFill, boxLines, rebuildDes, rebuildSlots } from '../render/overlays.js';
-import { accepts, newSlot, placeAt } from '../sim/items.js';
+import { boxFill, boxLines, rebuildMarks, rebuildSlots } from '../render/overlays.js';
+import { markBuild, unmarkBuild } from '../sim/build.js';
+import { BUILDS, ITEMS, accepts, newSlot, placeAt } from '../sim/items.js';
 import { setDes } from '../sim/jobs.js';
 import { standable, treeAt } from '../sim/path.js';
-import { H, OP, WATER, minable } from '../world/blocks.js';
+import { AIR, H, NAMES, OP, WATER, minable } from '../world/blocks.js';
 import { renderCard } from './card.js';
 import { closeSheets } from './sheets.js';
 import { say, status } from './status.js';
@@ -25,6 +26,13 @@ const TOOLINFO = {
     col: [1, 0.45, 0.12],
     hint: () => 'Start the drag on the level to keep; everything above it in the area gets dug out',
   },
+  build: {
+    name: 'Build',
+    verb: 'build',
+    col: [0.45, 0.78, 1],
+    hint: () =>
+      `Drag across the ground to build ${builtName()} ${buildHeight} high` + (buildShape === 'outline' ? ', around the edges only' : ''),
+  },
   fell: { name: 'Fell trees', verb: 'mark trees', col: [0.45, 0.85, 0.35], hint: () => 'Drag over trees to mark them for felling' },
   forage: {
     name: 'Forage',
@@ -32,10 +40,13 @@ const TOOLINFO = {
     col: [0.85, 0.3, 0.45],
     hint: () => 'Drag over berry bushes; people keep picking them each time they regrow',
   },
-  cancel: { name: 'Cancel jobs', verb: 'cancel', col: [0.95, 0.3, 0.3], hint: () => 'Drag over marked blocks, trees or bushes to unmark them' },
+  cancel: { name: 'Cancel jobs', verb: 'cancel', col: [0.95, 0.3, 0.3], hint: () => 'Drag over marked blocks, trees, bushes or blocks to build to unmark them' },
   pile: { name: 'Stockpile', verb: 'lay tiles', col: [0.95, 0.72, 0.35], hint: () => 'Drag across flat ground; tiles go on the level where you start' },
   unzone: { name: 'Remove zone', verb: 'remove tiles', col: [0.95, 0.3, 0.3], hint: () => 'Drag over stockpile tiles to remove them' },
 };
+
+/** What the Build tool builds, in words: "stone bricks" or "wooden planks". */
+const builtName = () => NAMES[BUILDS[buildType]].toLowerCase();
 
 /** Switches to tool `name` ('inspect' for none). Any other tool clears the selection and closes the sheets. */
 function setTool(name) {
@@ -107,6 +118,7 @@ function applyRegion(a, b) {
   const mark = digMarker(region);
 
   if (tool === 'dig') digRegion(region, forEachColumn, mark);
+  else if (tool === 'build') buildRegion(region, forEachColumn);
   else if (tool === 'flatten') {
     const level = Math.min(a.y, b.y);
     const top = Math.min(cut, H - 1);
@@ -137,7 +149,7 @@ function applyRegion(a, b) {
 
   if (region.overLimit) say(`Job limit reached (${JOBS.maxMarkedBlocks.toLocaleString()} blocks)`);
   for (const person of cits) person.scan = person.miss = 0;
-  rebuildDes();
+  rebuildMarks();
   rebuildSlots();
   status();
 }
@@ -186,7 +198,40 @@ function digRegion(region, forEachColumn, mark) {
   say(n ? `Marked ${n} blocks to dig` + (stairs.size ? `, keeping a ${stairs.size}-step staircase` : '') : 'Nothing diggable there');
 }
 
-/** Cancel: unmarks bushes, blocks and standing trees in the region. */
+/**
+ * Build: marks `buildHeight` cells above the ground in each column (only the edge columns for walls), from the top
+ * at or below the cut level, stopping at anything in the way: a block, a tree, a bush or a stockpile tile.
+ */
+function buildRegion(region, forEachColumn) {
+  const { rect } = region;
+  const N = W.N;
+  forEachColumn((x, z) => {
+    const inside = x > rect.x0 && x < rect.x1 && z > rect.z0 && z < rect.z1;
+    if (buildShape === 'outline' && inside) return;
+    const top = colTop(x, z);
+    if (top < 1) return;
+    const tree = treeAt(W, x, z);
+    for (let y = top + 1; y <= top + buildHeight && y < H; y++) {
+      const cell = x + N * (z + N * y);
+      if (W.vox[cell] !== AIR || (tree && y >= tree.y) || W.bushAt.has(cell) || W.slots.has(cell)) break;
+      if (W.build.size >= JOBS.maxMarkedBlocks) {
+        region.overLimit = true;
+        return;
+      }
+      if (markBuild(W, cell, buildType)) region.count++;
+    }
+  });
+  const n = region.count;
+  if (!n) {
+    say('Nothing to build on there');
+    return;
+  }
+  const inStock = W.items.some((item) => item.type === buildType);
+  const where = buildType === 'logs' ? 'fell trees' : 'dig stone';
+  say(`Marked ${n} to build` + (inStock ? '' : ` · no ${ITEMS[buildType].name.toLowerCase()} yet: ${where}`));
+}
+
+/** Cancel: unmarks bushes, blocks, cells to build and standing trees in the region. */
 function cancelRegion(region, forEachColumn, inRect) {
   const N = W.N;
   for (const bush of W.bushes) {
@@ -197,7 +242,11 @@ function cancelRegion(region, forEachColumn, inRect) {
     W.bushDirty = true;
   }
   forEachColumn((x, z) => {
-    for (let y = 0; y < H; y++) if (setDes(W, x + N * (z + N * y), false)) region.count++;
+    for (let y = 0; y < H; y++) {
+      const cell = x + N * (z + N * y);
+      if (setDes(W, cell, false)) region.count++;
+      if (unmarkBuild(W, cell)) region.count++;
+    }
   });
   for (const tree of W.trees) {
     if (!tree.mark || tree.state || !inRect(tree)) continue;
@@ -262,6 +311,9 @@ function preview() {
   } else if (tool === 'flatten') {
     bottom = low + 1;
     top = Math.max(high + 1, low + 4);
+  } else if (tool === 'build') {
+    bottom = low + 1;
+    top = high + 1 + buildHeight;
   } else if (tool === 'pile' || tool === 'unzone') {
     bottom = a.y + 1;
     top = a.y + 1.1;
@@ -277,9 +329,10 @@ function preview() {
   renderCard(`${rect.x1 - rect.x0 + 1} × ${rect.z1 - rect.z0 + 1} · lift your finger to ${TOOLINFO[tool].verb}`);
 }
 
-/** Clears every job: dig marks, felling and foraging marks, and move orders; stops everyone's current work. */
+/** Clears every job: dig and build marks, felling and foraging marks, and move orders; stops everyone's work. */
 function stopAll() {
   for (const cell of [...W.desSet]) setDes(W, cell, false);
+  W.build.clear();
   W.owner.clear();
   for (const tree of W.trees) {
     if (tree.state) continue; // a tree already falling keeps falling
@@ -295,7 +348,7 @@ function stopAll() {
     person.moves = [];
     if (person.mode !== 'idle') abort(person);
   }
-  rebuildDes();
+  rebuildMarks();
   say('All jobs cleared');
   renderCard();
 }

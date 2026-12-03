@@ -53,6 +53,15 @@ uniform float uTer, uT;
 // Smooth noise from the tileable noise cube, centred on 0.
 float noise(vec3 p) { return texture(uNz, p * .03125).r - .5; }
 
+// A steady pseudo-random number from 0 to 1 for a pair of whole numbers (a brick or a board).
+float hash(vec2 cell) { return fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453); }
+
+// A face's own 2D coordinates: across and up on a side face, x and z on a top or bottom face.
+vec2 faceCoordinates(vec3 p, vec3 normal) {
+  if (abs(normal.y) > .5) return p.xz;
+  return vec2(abs(normal.x) > .5 ? p.z : p.x, p.y);
+}
+
 // Terrain surface detail: smooth noise sampled in world space, so it runs across neighbouring blocks without seams.
 // material is the block id the mesher put in the normal's 4th byte (grass and snow sides arrive as dirt and stone).
 // All four samples are taken before branching on the material: texture() picks its mip level from screen-space
@@ -94,6 +103,24 @@ vec3 surface(float material, vec3 p, vec3 normal, vec3 albedo) {
   } else if (material == 12.) {
     // clay: smooth, with faint bands on the sides
     shade = 1. + large * .12 + fine * .06 + side * sin(p.y * 11. + large * 5.) * .05;
+  } else if (material == 13.) {
+    // stone bricks: courses a quarter block high, bricks half a block long, every other course offset, mortar between
+    vec2 face = faceCoordinates(p, normal);
+    float course = floor(face.y * 4.);
+    float along = face.x * 2. + mod(course, 2.) * .5;
+    float edge = min(min(fract(along), 1. - fract(along)) * .5, min(fract(face.y * 4.), 1. - fract(face.y * 4.)) * .25);
+    float mortar = 1. - smoothstep(.01, .022, edge);
+    shade = 1. + (hash(vec2(floor(along), course)) - .5) * .18 + large * .14 + fine * .12 - mortar * .32;
+  } else if (material == 14.) {
+    // wooden planks: boards a quarter block wide with dark seams, butt joints staggered per board, and grain
+    vec2 face = faceCoordinates(p, normal);
+    float board = floor(face.y * 4.);
+    float tone = hash(vec2(board, 7.));
+    float across = fract(face.y * 4.);
+    float joint = fract(face.x + tone);
+    float seam = 1. - smoothstep(.0, .07, min(across, 1. - across)) * smoothstep(.0, .012, min(joint, 1. - joint));
+    float grain = sin(face.x * 34. + large * 9. + tone * 20.) * .045;
+    shade = 1. + (tone - .5) * .2 + grain + fine * .1 - seam * .3;
   }
   return albedo * clamp(shade, .55, 1.4);
 }

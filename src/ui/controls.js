@@ -26,6 +26,9 @@ function initControls() {
     button.addEventListener('click', () => setTool(tool === button.dataset.tool ? 'inspect' : button.dataset.tool)),
   );
   initChoiceButtons('[data-depth]', (button) => set.depth(+button.dataset.depth));
+  initChoiceButtons('[data-build-type]', (button) => set.buildType(button.dataset.buildType));
+  initChoiceButtons('[data-build-height]', (button) => set.buildHeight(+button.dataset.buildHeight));
+  initChoiceButtons('[data-build-shape]', (button) => set.buildShape(button.dataset.buildShape));
   initChoiceButtons('[data-speed]', (button) => {
     set.speed(+button.dataset.speed);
     status();

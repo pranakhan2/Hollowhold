@@ -222,6 +222,7 @@ const lineV = flatVao(); // selection box
 const prevV = flatVao(); // outline of the region being dragged
 const prevF = flatVao(); // fill of the region being dragged
 const desV = flatVao(); // blocks marked for digging
+const buildV = flatVao(); // cells marked for building
 const slotV = flatVao(); // stockpile tiles
 
 // A flat disc of 14 segments as a triangle fan: the shadow under each person, and the ring under the followed one.
@@ -246,4 +247,4 @@ function freeMesh(mesh) {
   gl.deleteBuffer(mesh.ib);
 }
 
-export { cv, gl, pg, U, ID4, vbuf, mkMesh, upload, mkModel, models, leafTex, texRipe, texBare, texCanopy, dynModel, fillModel, bushRipe, bushBare, flatVao, lineV, prevV, prevF, desV, slotV, dVao, freeMesh };
+export { cv, gl, pg, U, ID4, vbuf, mkMesh, upload, mkModel, models, leafTex, texRipe, texBare, texCanopy, dynModel, fillModel, bushRipe, bushBare, flatVao, lineV, prevV, prevF, desV, buildV, slotV, dVao, freeMesh };

@@ -9,13 +9,17 @@
 //
 // Any change to what a save holds must bump SAVE_VERSION and keep loading the previous version, or players lose
 // their colonies.
+//
+// Versions: 1 the first; 2 adds cells marked for building (build). Built blocks need nothing new: they are blocks.
 import { H, OP } from '../world/blocks.js';
 import { computeShade } from '../world/gen.js';
 import { newSlot, placeAt } from './items.js';
 import { initWorldState, setDes } from './jobs.js';
 import { label } from './path.js';
 
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
+/** The oldest save format this version still loads. */
+const OLDEST_LOADABLE = 1;
 
 /** A save of world W and people `cits`. `meta` is the game shell's own data (seed text, sliders, camera), kept as is. */
 function snapshot(W, cits, meta = {}) {
@@ -38,6 +42,7 @@ function snapshot(W, cits, meta = {}) {
     des: [...W.desSet],
     part: [...W.part],
     force: [...(W.force || [])],
+    build: [...W.build].map(([cell, mark]) => [cell, mark.type]),
     people: cits.map((person) => ({
       id: person.id,
       name: person.name,
@@ -53,8 +58,9 @@ function snapshot(W, cits, meta = {}) {
 
 /** Rebuilds a world from a save. Returns { W, people }, ready for createCrew(W, hooks, people). */
 function restore(save) {
-  if (!save || save.v !== SAVE_VERSION) {
-    throw new Error(`this save is format ${save && save.v}, but this version of the game reads format ${SAVE_VERSION}`);
+  if (!save || !(save.v >= OLDEST_LOADABLE && save.v <= SAVE_VERSION)) {
+    const readable = `${OLDEST_LOADABLE} to ${SAVE_VERSION}`;
+    throw new Error(`this save is format ${save && save.v}, but this version of the game reads formats ${readable}`);
   }
   const N = save.N;
   const vox = save.vox instanceof Uint8Array ? save.vox : new Uint8Array(save.vox);
@@ -80,6 +86,7 @@ function restore(save) {
   for (const [cell, part] of save.part) W.part.set(cell, part);
   if (save.force.length) W.force = new Set(save.force);
   for (const cell of save.slots) W.slots.set(cell, newSlot());
+  for (const [cell, type] of save.build || []) W.build.set(cell, { type, claim: null }); // none before version 2
 
   // carried items are held, not lying anywhere
   const carried = new Set(save.people.map((person) => person.carry).filter((index) => index >= 0));

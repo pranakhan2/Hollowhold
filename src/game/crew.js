@@ -4,7 +4,7 @@ import { CFG } from '../config.js';
 import { humanGeo } from '../models.js';
 import { markDirty } from '../render/chunks.js';
 import { gl, mkModel } from '../render/gl.js';
-import { rebuildDes, rebuildSlots } from '../render/overlays.js';
+import { rebuildMarks, rebuildSlots } from '../render/overlays.js';
 import { CREW, JOBS, createCrew } from '../sim/crew.js';
 import { renderCard } from '../ui/card.js';
 import { buildPeople, say, status } from '../ui/status.js';
@@ -21,7 +21,7 @@ let secondsToStatus = 0;
 /** Replaces the crew: new people for a new world, or `people` from a save. */
 function spawnCrew(people) {
   for (const person of cits) for (const part in person.parts) gl.deleteVertexArray(person.parts[part].vao);
-  crew = createCrew(W, { say, dug, felled }, people);
+  crew = createCrew(W, { say, dug, built, felled }, people);
   for (const person of crew.cits) {
     const parts = humanGeo(person.look);
     for (const part in parts) parts[part] = mkModel(parts[part], false);
@@ -34,12 +34,18 @@ function spawnCrew(people) {
 /** Called by the crew when block (x, y, z) has been dug. */
 function dug([x, y, z]) {
   markDirty(x, z, 1);
-  rebuildDes();
+  rebuildMarks();
   rebuildSlots();
   if (sel && sel.type === 'block' && sel.x === x && sel.y === y && sel.z === z) {
     set.sel(null);
     renderCard();
   }
+}
+
+/** Called by the crew when a block has been built in cell (x, y, z). */
+function built([x, y, z]) {
+  markDirty(x, z, 1);
+  rebuildMarks();
 }
 
 /** Called by the crew when a tree has come down. */

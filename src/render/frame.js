@@ -14,7 +14,7 @@ import { clamp } from '../util/math.js';
 import { H, OP } from '../world/blocks.js';
 import { FOV, cam, camD, eyeOf, groundAt, pan, updateCamera, zoom } from './camera.js';
 import { chunks, flushDirty } from './chunks.js';
-import { ID4, U, bushBare, bushRipe, cv, dVao, desV, gl, lineV, models, pg, prevF, prevV, slotV, texBare, texCanopy, texRipe } from './gl.js';
+import { ID4, U, buildV, bushBare, bushRipe, cv, dVao, desV, gl, lineV, models, pg, prevF, prevV, slotV, texBare, texCanopy, texRipe } from './gl.js';
 import { RX4, RY4, S4, T4, lookAt, mul, persp } from './mat.js';
 import { rebuildBushes } from './overlays.js';
 import { drawSky, sky, updateSky } from './sky.js';
@@ -25,6 +25,7 @@ const MAX_FRAME_SECONDS = 0.05; // longer frames (a stall, a hidden tab) are slo
 const FADE_PEOPLE = 4; // how many people the shader clears foliage for
 const STONE_BRICKS = 8; // model index of the brick stack on stockpiles
 const LOG_PILE = 3; // model index of the log pile
+const BUILD_MARK_COLOUR = [0.3, 0.62, 1]; // blue, like a blueprint
 
 /** Per-model instance data for this frame: 8 floats per copy (see gl.js). */
 const instances = models.map(() => []);
@@ -86,7 +87,7 @@ function drawCitizen(person, time) {
     rightArm = leftArm = -1.25;
   }
 
-  const toolArm = working && person.job.type === 'mine' ? parts.armP : working && person.job.type === 'fell' ? parts.armR : parts.armE;
+  const toolArm = working && (person.job.type === 'mine' || person.job.type === 'build') ? parts.armP : working && person.job.type === 'fell' ? parts.armR : parts.armE;
   drawModel(parts.body, upperBody);
   drawModel(parts.legL, mul(base, mul(T4(-0.09, 0.36, 0), RX4(legSwing))));
   drawModel(parts.legR, mul(base, mul(T4(0.09, 0.36, 0), RX4(-legSwing))));
@@ -353,6 +354,7 @@ function drawOverlays(shown) {
   drawFlat(slotV, gl.TRIANGLES, [0.95, 0.72, 0.35], 0.5);
   gl.disable(gl.CULL_FACE);
   drawFlat(desV, gl.TRIANGLES, [1, 0.45, 0.12], 0.42);
+  drawFlat(buildV, gl.TRIANGLES, BUILD_MARK_COLOUR, 0.14);
 
   const DISC_VERTICES = 16;
   gl.uniform3f(U.uFlatC, 0, 0, 0);

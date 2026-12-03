@@ -1,10 +1,10 @@
-// Bushes and flat overlays: dig marks, stockpile tiles, selection and drag boxes. Each rebuild fills one of the
+// Bushes and flat overlays: dig and build marks, stockpile tiles, selection and drag boxes. Each rebuild fills one of the
 // vertex arrays from gl.js; frame.js draws them.
 import { W, cut, vis } from '../game/state.js';
 import { Geo } from '../models.js';
 import { clamp } from '../util/math.js';
 import { H, OP } from '../world/blocks.js';
-import { bushBare, bushRipe, desV, fillModel, gl, slotV } from './gl.js';
+import { buildV, bushBare, bushRipe, desV, fillModel, gl, slotV } from './gl.js';
 
 // The six faces of a box as corner numbers (see boxCorner), in the order +x, -x, +y, -y, +z, -z.
 const BOX_FACES = [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]];
@@ -52,8 +52,14 @@ function rebuildBushes() {
   fillModel(bushBare, bare);
 }
 
-/** Rebuilds the dig marks: a slightly oversized box around each marked block, with only its open faces drawn. */
-function rebuildDes() {
+/** Rebuilds the job marks: dig marks, and the blocks waiting to be built. */
+function rebuildMarks() {
+  rebuildDigMarks();
+  rebuildBuildMarks();
+}
+
+/** The dig marks: a slightly oversized box around each marked block, with only its open faces drawn. */
+function rebuildDigMarks() {
   if (!W) return;
   const N = W.N;
   const vertices = [];
@@ -69,6 +75,25 @@ function rebuildDes() {
     for (let f = 0; f < 6; f++) if (faceOpen[f]) pushFace(vertices, low, high, BOX_FACES[f]);
   }
   setFlat(desV, vertices);
+}
+
+/**
+ * The build marks: a slightly smaller box in each cell waiting for a block, like a pencilled outline of what is to
+ * come. All its faces are drawn, since it stands in open air.
+ */
+function rebuildBuildMarks() {
+  if (!W) return;
+  const N = W.N;
+  const vertices = [];
+  const INSET = 0.06;
+  for (const cell of W.build.keys()) {
+    const [x, y, z] = cellPosition(cell, N);
+    if (!vis(y)) continue;
+    const low = [x + INSET, y + INSET * 0.3, z + INSET];
+    const high = [x + 1 - INSET, y + 1 - INSET, z + 1 - INSET];
+    for (const face of BOX_FACES) pushFace(vertices, low, high, face);
+  }
+  setFlat(buildV, vertices);
 }
 
 /** Rebuilds the stockpile tiles: an inset square just above each tile's floor. */
@@ -110,4 +135,4 @@ function boxFill(target, low, high) {
   setFlat(target, vertices);
 }
 
-export { rebuildBushes, rebuildDes, rebuildSlots, setFlat, boxLines, boxFill };
+export { rebuildBushes, rebuildMarks, rebuildSlots, setFlat, boxLines, boxFill };

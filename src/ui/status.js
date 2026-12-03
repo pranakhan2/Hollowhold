@@ -1,7 +1,7 @@
 // The status pill, the job and stock summaries in the Jobs and Zones sheets, and the people list.
 import { W, cits, follow, msg, msgT, set, speed } from '../game/state.js';
 import { cam } from '../render/camera.js';
-import { CAP, CATS, ITEMS, freeSlots } from '../sim/items.js';
+import { BUILDS, CAP, CATS, ITEMS, freeSlots } from '../sim/items.js';
 import { isBad } from '../sim/jobs.js';
 import { NAMES } from '../world/blocks.js';
 import { $ } from './dom.js';
@@ -34,7 +34,10 @@ function activity(person) {
       text = working ? `Digging ${NAMES[W.vox[job.i]].toLowerCase()} ${Math.min(99, Math.round((person.act / person.dur) * 100))}%` : 'Heading to a dig';
     } else if (job.type === 'fell') text = working ? 'Chopping a tree' : 'Walking to a tree';
     else if (job.type === 'forage') text = working ? 'Picking berries' : 'Heading to a berry bush';
-    else if (job.type === 'pick') text = `Fetching ${itemName(job.it.type)}`;
+    else if (job.type === 'pick') text = `Fetching ${itemName(job.it.type)}` + (job.forBuild ? ' to build with' : '');
+    else if (job.type === 'build' && person.carry) {
+      text = working ? `Building ${NAMES[BUILDS[person.carry.type]].toLowerCase()}` : `Carrying ${itemName(person.carry.type)} to build`;
+    }
     else if (job.type === 'drop') text = `Hauling ${itemName(person.carry.type)}`;
     else if (job.type === 'move') text = 'Walking';
     else if (job.type === 'wander') text = 'Wandering';
@@ -81,16 +84,28 @@ function status() {
   updatePeopleRows();
 }
 
+/** ", waiting for stone" when marked cells wait for material that isn't anywhere (dig or fell to get more). */
+function materialShortage() {
+  const needed = new Set([...W.build.values()].map((mark) => mark.type));
+  const carried = new Set(cits.map((person) => person.carry).filter(Boolean));
+  for (const item of W.items) if (!carried.has(item)) needed.delete(item.type);
+  for (const item of carried) needed.delete(item.type);
+  return needed.size ? `, waiting for ${[...needed].map(itemName).join(' and ')}` : '';
+}
+
 function updateJobSummary() {
   const blocks = W.desSet.size;
   const trees = W.trees.filter((tree) => tree.mark && !tree.gone).length;
   const markedBushes = W.bushes.filter((bush) => bush.mark && !bush.gone);
   const ripe = markedBushes.filter((bush) => bush.ripe).length;
   const bushes = markedBushes.length;
-  $('j-queue').textContent =
-    blocks || trees || bushes
-      ? `${blocks} block${plural(blocks)} to dig · ${trees} tree${plural(trees)} to fell · ${bushes} bush${plural(bushes, 'es')} in forage areas (${ripe} ripe)`
-      : 'No jobs queued.';
+  const toBuild = W.build.size;
+  const queued = [];
+  if (blocks) queued.push(`${blocks} block${plural(blocks)} to dig`);
+  if (toBuild) queued.push(`${toBuild} to build` + materialShortage());
+  if (trees) queued.push(`${trees} tree${plural(trees)} to fell`);
+  if (bushes) queued.push(`${bushes} bush${plural(bushes, 'es')} in forage areas (${ripe} ripe)`);
+  $('j-queue').textContent = queued.length ? queued.join(' · ') : 'No jobs queued.';
 
   const stairs = W.stairs || 0;
   const keptAsSteps = blocks && blocks < MAX_MARKS_TO_CHECK ? [...W.desSet].filter((cell) => isBad(W, cell)).length : 0;

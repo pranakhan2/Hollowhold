@@ -1,7 +1,7 @@
 // Building a world (new, or from a save) and moving the cut level.
 import { cam, resetCam } from '../render/camera.js';
 import { dirtyAll, faces, flushDirty, initChunks } from '../render/chunks.js';
-import { rebuildBushes, rebuildDes, rebuildSlots } from '../render/overlays.js';
+import { rebuildBushes, rebuildMarks, rebuildSlots } from '../render/overlays.js';
 import { initWorldState } from '../sim/jobs.js';
 import { label } from '../sim/path.js';
 import { restore } from '../sim/save.js';
@@ -90,7 +90,7 @@ function begin(world, people, view, startTime) {
   spawnCrew(people);
   initChunks();
   flushDirty();
-  rebuildDes();
+  rebuildMarks();
   rebuildSlots();
   rebuildBushes();
   if (view === 'reset') resetCam();
@@ -127,7 +127,7 @@ function setCut(level) {
     renderCard();
   }
   dirtyAll();
-  rebuildDes();
+  rebuildMarks();
   rebuildSlots();
   rebuildBushes();
 }

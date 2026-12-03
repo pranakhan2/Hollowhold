@@ -201,3 +201,27 @@ test('with nothing to build with, nobody fetches anything and the crew backs off
   assert.ok(crew.cits.every((person) => person.miss >= 3), 'searches backed off');
   assert.equal(W.items.filter((item) => item.pile).length, 5, 'the stone stays on the stockpile');
 });
+
+test('someone idling on top of a wall comes down soon, so the wall can be finished', () => {
+  for (let seed = 1; seed <= 8; seed++) {
+    // a wall two high, finished but for the top of its end block, with someone standing on top of it
+    const W = flatWorld(40);
+    const N = W.N;
+    C.label(W);
+    const crew = C.createCrew(W, { rand: C.mulberry(seed) });
+    const [hx, , hz] = crew.cits[0].c;
+    const wallZ = hz + 4;
+    for (let x = hx; x <= hx + 5; x++) for (const y of [11, 12]) if (!(x === hx + 5 && y === 12)) C.place(W, x, y, wallZ, C.BRICK);
+    C.markBuild(W, hx + 5 + N * (wallZ + N * 12), 'stone');
+    C.addItem(W, 'stone', hx - 2, 11, hz - 2);
+    const climber = crew.cits[1];
+    Object.assign(climber, { c: [hx + 1, 13, wallZ], px: hx + 1.5, py: 13, pz: wallZ + 0.5 });
+    let time = 0;
+    while (W.build.size && time < 30) {
+      time += 0.05;
+      crew.update(0.05, time * 1000);
+    }
+    assert.equal(W.build.size, 0, `seed ${seed}: the wall got finished within 30 s`);
+    assert.ok(everyoneFree(W, crew, crew.cits[0].c), `seed ${seed}: nobody is stuck on it`);
+  }
+});

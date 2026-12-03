@@ -68,6 +68,7 @@ const savedState = (W) => ({
   slots: [...W.slots].map(([cell, slot]) => [cell, slot.items.map((item) => W.items.indexOf(item))]),
   loose: [...W.itemAt].map(([cell, loose]) => [cell, loose.map((item) => W.items.indexOf(item))]),
   des: [...W.desSet].sort((a, b) => a - b),
+  build: [...W.build].map(([cell, mark]) => [cell, mark.type]).sort((a, b) => a[0] - b[0]),
   part: [...W.part].sort((a, b) => a[0] - b[0]),
 });
 
@@ -111,4 +112,32 @@ test('a 192 world saves small, and an unknown save format is refused clearly', a
   const packed = await S.pack(S.snapshot(W, crew.cits));
   assert.ok(packed.vox.length < 400_000, `blocks compress to ${(packed.vox.length / 1024).toFixed(0)} KB`);
   assert.throws(() => S.restore({ ...packed, v: 99 }), /format 99/);
+});
+
+test('build marks and built blocks are saved; a save from before building (format 1) still loads', () => {
+  const { W, crew, home } = busyColony();
+  const N = W.N;
+  const above = (dx, dz, up) => {
+    const x = home[0] + dx;
+    const z = home[2] + dz;
+    return [x, W.hm[x + N * z] + up, z];
+  };
+  const [x, y, z] = above(-6, 3, 1);
+  assert.ok(C.place(W, x, y, z, C.BRICK), 'a built block');
+  const marked = above(-6, 5, 1);
+  C.markBuild(W, marked[0] + N * (marked[2] + N * marked[1]), 'logs');
+  const save = S.snapshot(W, crew.cits);
+  const { W: loaded } = S.restore(structuredClone(save));
+  assert.deepEqual(savedState(loaded), savedState(W));
+  assert.equal(loaded.vox[x + N * (z + N * y)], C.BRICK);
+  assert.equal(loaded.hm[x + N * z], y, 'the surface height counts the built block');
+  assert.ok([...loaded.build.values()].every((mark) => mark.claim === null), 'nobody holds a build claim after loading');
+
+  // the same colony as the previous version saved it: no build marks, format 1
+  const old = structuredClone(save);
+  delete old.build;
+  old.v = 1;
+  const { W: fromOld } = S.restore(old);
+  assert.equal(fromOld.build.size, 0);
+  assert.deepEqual(savedState(fromOld).vox, savedState(W).vox);
 });

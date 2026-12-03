@@ -49,6 +49,15 @@ window.__lab = {
   set depth(value) {
     set.depth(value);
   },
+  set buildType(value) {
+    set.buildType(value);
+  },
+  set buildHeight(value) {
+    set.buildHeight(value);
+  },
+  set buildShape(value) {
+    set.buildShape(value);
+  },
 };
 
 // Carry on with the autosaved colony if there is one, otherwise start a new world.

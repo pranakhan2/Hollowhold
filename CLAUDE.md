@@ -38,7 +38,8 @@ them is a possible later pass.
 - **Engine core, no DOM or WebGL** (the tests import these directly through `tests/core.mjs`):
   `util/math.js`, `world/noise.js`, `world/blocks.js` (ids, colours, dig times and drops), `world/gen.js`,
   `world/mesh.js`, `sim/path.js` (standable cells, A*), `sim/items.js` (catalogue, stockpile tiles),
-  `sim/jobs.js` (designations, `dig`, `safeDig`, `topFirst`, goal tests), `sim/crew.js` (the crew's behaviour:
+  `sim/jobs.js` (designations, `dig`, `safeDig`, `topFirst`, goal tests), `sim/build.js` (build marks, `place`,
+  `safeBuild`, build and material goal tests), `sim/crew.js` (the crew's behaviour:
   `createCrew(W, hooks)` spawns people and returns `update`, `think`, `step`...), `sim/events.js` (event queue),
   `sim/save.js` (snapshot and restore), `models.js` (low-poly builders).
 - **Game shell:** `game/state.js` (shared state), `game/crew.js` (wraps `sim/crew.js` with 3D models, redraws and
@@ -58,6 +59,7 @@ them is a possible later pass.
   `game/saves.js` keeps slots in IndexedDB (`auto` every minute and when the app is hidden, plus slots 1 to 3), and
   the game opens on the autosave if there is one. Any change to what a save holds must bump `SAVE_VERSION` and keep
   loading the previous version, or players lose their colonies; `tests/save.test.mjs` checks a save round trip.
+  Format 2 (2026-12-03) added build marks; `restore` loads formats `OLDEST_LOADABLE` (1) to `SAVE_VERSION`.
 - `window.__lab` (in `start.js`) is a debug hook for poking at the game from the console or a browser test.
 
 ## Config
@@ -70,7 +72,9 @@ tuning values there rather than as literals in code; keep structural constants (
 ## World and data model
 
 - Voxel grid `W.vox` (Uint8Array), index `x + N*(z + N*y)`, height `H = 96`, sizes 64/96/128/192 (default 192).
-  Block ids: `AIR STONE DIRT GRASS SAND GRAVEL SNOW WATER COAL IRON GOLD BEDROCK CLAY`; `OP[b]` is 1 for opaque solids.
+  Block ids: `AIR STONE DIRT GRASS SAND GRAVEL SNOW WATER COAL IRON GOLD BEDROCK CLAY BRICK WOOD`; `OP[b]` is 1 for
+  opaque solids. `BRICK` (stone bricks) and `WOOD` (wooden planks) are only ever built, never generated; the shader
+  draws them as brick courses and boards.
 - Generation is deterministic per seed: domain-warped fbm continents, ridged mountains, river channels carved to
   the water level, slope- and height-based surface blocks, caves, ore blobs. Defaults: mountains 20, water 25,
   forest 40, rivers 70.
@@ -109,8 +113,16 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
   (`reachCellsPerUpdate`). Performance changes to the sim must keep results identical: compare a crew trace before
   and after.
 - Deep digs keep a planned one-wide staircase (`stairPlan`). Blocks kept as steps can be forced with "Dig anyway".
-- **Claims:** blocks (`W.claim`), trees and bushes (`.claim`), items (`.res`) and stockpile tiles (`res` count plus
-  `rtype`) are reserved by whoever is heading there. Always release on abort.
+- **Claims:** blocks (`W.claim`), build marks, trees and bushes (`.claim`), items (`.res`) and stockpile tiles (`res`
+  count plus `rtype`) are reserved by whoever is heading there. Always release on abort.
+- **Building (`sim/build.js`):** `W.build` maps an air cell to `{ type, claim }` (stone builds `BRICK`, logs `WOOD`;
+  `builds` in `items.json`, `BUILDS` in code). Columns fill bottom-up (only on a solid block not marked for digging),
+  never into water, trees, bushes or stockpile tiles. `place()` keeps `W.hm` and `W.skyT` (`skyPlaced`) exact and
+  lifts loose items onto the new block. **Safety (`safeBuild`) differs from digging on purpose:** a block may cut a
+  nearby cell off from the builder only if its pocket is small (400 cells) and holds no person, item, stockpile
+  tile, bush or marked work, so wall tops get finished and rings close into sealed rooms, but nobody and nothing is
+  walled in and the world is never split. Checked when chosen and again when the block goes down. Built blocks give
+  their item back every time they are dug.
 - **Stockpiles:** one item type per tile, up to that item's `cap` (logs 3, berries 4, stone and ore 5). Haulers fill
   partly used tiles of the same type first.
 
@@ -158,12 +170,17 @@ prepared meals) are placeholders.
 
 - **Crew:** four human citizens with first names, one of six hairstyles (`HAIRS`) and random skin, hair and clothing
   colours. They still hold an axe or pick in their hands.
-- **Job order per person (`think`):** move orders from the player, then delivering what they carry, then the nearest
-  unclaimed dig, fell or forage job, then hauling loose items to a stockpile, then wandering. Big digs are split into
+- **Job order per person (`think`):** move orders from the player, then building with or delivering what they carry,
+  then the nearest unclaimed dig, fell or forage job, then fetching material for building (only once a buildable
+  cell is known to be within reach, and no more fetchers than open cells per type), then hauling loose items to a
+  stockpile, then wandering. Big digs are split into
   strips (`W.part`, `W.owner`), one per person, so the crew spreads out.
 - **Dig** goes down N blocks (1, 2, 3 or 5) from the top of each column, or from the cut level when the cut is
   lowered. To cut a tunnel, lower the cut and dig at depth 1. **Flatten** clears everything above the level where the
   drag started. One tap marks a single block.
+- **Build** marks 1, 2 or 3 cells above the ground in each column of the area (Walls: only its edge columns), from
+  stone or wood; marks show as faint blue boxes. Cancel unmarks them, Stop all clears them. A height-3 wall needs
+  somewhere higher to stand: people reach one block up.
 - **Fell:** trees come down in one piece and leave logs. **Forage:** marked bushes stay marked, so the crew comes back
   to each bush when it ripens again (`REGROW` 90 s; picking takes 1.6 s and gives one basket of berries).
 - **Drops:** stone gives a stone item half the time, ore always drops, dirt, sand, grass and clay drop nothing. Stone
@@ -209,10 +226,9 @@ prepared meals) are placeholders.
 2. **Stockpile filters** by category (wood only, food only...), built on `isA`.
 3. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
    inward, with the same safety check as digging). Headroom stays one block (decided 2026-12-03).
-   - **First, simple building:** a Build tool that marks cells to fill with a block (walls, filling holes) using
-     stone or logs from the stockpiles: someone fetches the material and places it. Placing must keep everything
-     `dig()` keeps: `W.hm`, `W.skyT` (`world/light.js`), chunk remeshing, and a safety check like `safeDig` so
-     nobody is walled in or stranded.
+   - ~~First, simple building~~ (done 2026-12-03): the Build tool, stone bricks and wooden planks (see "Building"
+     under the rules). Next candidates: doors (a sealed room can't be entered yet), building over water (bridges),
+     and stairs.
    - **Later, decorations and fittings:**
      - **Torches** to light dark areas: a placed item on a wall or floor. They need local light; the simplest fit is
        baking it into vertex colours like sky light (spread a few blocks, redone when a torch is placed or removed),
