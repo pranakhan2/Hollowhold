@@ -17,6 +17,9 @@ const sky = {
   sunColour: SKY_CONFIG.sunColour.slice(),
   cover: SKY_CONFIG.cloudCover, // 0 to 1: how much of the sky the clouds fill
   wind: SKY_CONFIG.cloudSpeed,
+  // how many degrees lower than they really are the clouds and the sun disc are drawn (see config/README.md)
+  cloudDrop: (SKY_CONFIG.cloudDrop * Math.PI) / 180,
+  sunDrop: (SKY_CONFIG.sunDrop * Math.PI) / 180,
 };
 
 /** Called every frame with the time in seconds. Empty for now: the hook for day and night, and weather. */
@@ -39,7 +42,7 @@ precision highp float;
 precision highp sampler3D;
 in vec3 vDirection;
 uniform vec3 uSun, uZen, uHor, uSunC;
-uniform float uT, uCover, uWind;
+uniform float uT, uCover, uWind, uCloudDrop, uSunDrop;
 uniform sampler3D uNz;
 out vec4 outColour;
 
@@ -48,13 +51,24 @@ float fbm(vec3 p) {
   return noise(p * .73) * .5 + noise(p * 2.03 + .31) * .25 + noise(p * 4.07 + .67) * .15 + noise(p * 8.13 + .13) * .1;
 }
 
-void main() {
-  vec3 direction = normalize(vDirection);
-  float height = direction.y;
-  float towardSun = max(dot(direction, uSun), 0.);
+// The camera usually looks well down at the map, so the sky on screen is below the horizon. The clouds and the sun
+// are drawn lower than they are (by uCloudDrop and uSunDrop radians), so they show there; the sky's colours (and the
+// terrain's fog) stay put. Seen through this, a direction appears that many radians higher than it is.
+vec3 lowered(vec3 direction, float drop) {
+  float elevation = min(asin(clamp(direction.y, -1., 1.)) + drop, 1.5707);
+  vec2 across = direction.xz / max(length(direction.xz), 1e-4);
+  return vec3(across.x * cos(elevation), sin(elevation), across.y * cos(elevation));
+}
 
-  vec3 colour = mix(uHor, uZen, pow(clamp(height, 0., 1.), .5));
-  colour = mix(colour, uHor * .9, 1. - smoothstep(-.3, 0., height));
+void main() {
+  vec3 realDirection = normalize(vDirection);
+  vec3 direction = lowered(realDirection, uCloudDrop);
+  float height = direction.y;
+  float towardSun = max(dot(lowered(realDirection, uSunDrop), uSun), 0.);
+
+  float skyHeight = realDirection.y;
+  vec3 colour = mix(uHor, uZen, pow(clamp(skyHeight, 0., 1.), .5));
+  colour = mix(colour, uHor * .9, 1. - smoothstep(-.3, 0., skyHeight));
   colour += uSunC * (pow(towardSun, 6.) * .1 + pow(towardSun, 90.) * .35);
   float sunDisc = smoothstep(.99935, .9997, towardSun);
 
@@ -94,7 +108,7 @@ gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(program);
 
 const U = {};
-for (const name of ['uF', 'uR', 'uU', 'uK', 'uSun', 'uZen', 'uHor', 'uSunC', 'uT', 'uCover', 'uWind', 'uNz']) {
+for (const name of ['uF', 'uR', 'uU', 'uK', 'uSun', 'uZen', 'uHor', 'uSunC', 'uT', 'uCover', 'uWind', 'uCloudDrop', 'uSunDrop', 'uNz']) {
   U[name] = gl.getUniformLocation(program, name);
 }
 // WebGL2 needs a vertex array bound to draw, even one with no attributes
@@ -124,6 +138,8 @@ function drawSky(eye, aspect, time) {
   gl.uniform1f(U.uT, time);
   gl.uniform1f(U.uCover, sky.cover);
   gl.uniform1f(U.uWind, sky.wind);
+  gl.uniform1f(U.uCloudDrop, sky.cloudDrop);
+  gl.uniform1f(U.uSunDrop, sky.sunDrop);
   gl.bindVertexArray(emptyVertexArray);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindVertexArray(null);

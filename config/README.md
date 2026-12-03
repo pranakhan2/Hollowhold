@@ -70,6 +70,11 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
   - `zenith`, `horizon`: the sky straight up and at the horizon. Distant terrain fades into `horizon`.
   - `cloudCover`: 0 is a clear sky, 1 nearly overcast.
   - `cloudSpeed`: how fast clouds drift (1 is a gentle breeze, 0 stops them).
+  - `cloudDrop`, `sunDrop`: how many degrees lower than they really are the clouds and the sun disc are drawn. The
+    camera usually looks well down at the map (the top of the screen is about 16° below the horizon at the starting
+    tilt), so without this the clouds and sun would only show when the camera is tilted up to the horizon. The light
+    on the terrain still comes from `sunDirection`. With the sun about 40° up, a `sunDrop` of 66 puts the disc in the
+    sky behind the map when you turn to face it.
 
 ## audio.json
 

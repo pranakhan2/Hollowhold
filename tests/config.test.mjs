@@ -58,6 +58,7 @@ test('sky: colours are 0 to 1, the sun is above the horizon, cloud cover is a fr
   }
   assert.ok(sky.sunDirection.length === 3 && sky.sunDirection[1] > 0, 'sun above the horizon');
   assert.ok(sky.cloudCover >= 0 && sky.cloudCover <= 1 && sky.cloudSpeed >= 0);
+  for (const name of ['cloudDrop', 'sunDrop']) assert.ok(sky[name] >= 0 && sky[name] < 90, `${name} is an angle in degrees`);
   const light = CFG.view.skyLight;
   const darkestValid = light.darkest > 0 && light.darkest <= 1;
   const thresholdsValid = light.openUpTo >= 0 && light.openUpTo < light.enclosedFrom && light.enclosedFrom <= 1;

@@ -131,6 +131,8 @@ prepared meals) are placeholders.
 - Tree shade (`computeShade`) is cast away from `view.sky.sunDirection`; it is baked, so a moving sun needs it redone.
 - Sky (`render/sky.js`): a full-screen pass drawn first, with a gradient, a sun disc and glow, and noise clouds. The `sky`
   object (from `config/view.json` `sky`) is the one source of sun direction and fog colour for everything drawn.
+  The clouds and sun disc are drawn lower than they really are (`cloudDrop`, `sunDrop`), because the camera looks
+  down and the sky on screen is mostly below the horizon; the sky colours, the fog and the light stay true.
 - The normal attribute's 4th byte flags "leaf" geometry, which the shader cuts out with a 16 px texture using
   triplanar, model-space projection (trees) or world projection (bushes).
 - Above the cut level, terrain is drawn as a one-layer ghost: depth-only pass, then a blended pass with `EQUAL`.
@@ -138,6 +140,9 @@ prepared meals) are placeholders.
 - Camera: `cam.dist` is the zoom the player asked for; `camD` is where it actually sits after ray and clearance
   checks against visible solid blocks. The focus point follows the ground (`groundAt`) and is never allowed below
   the ground directly beneath it; that was the cause of the camera ending up inside hills.
+  Zooming out stops where the view across the focus point is just narrower than the map, and the focus point is kept
+  far enough in that the map's sides stay off-screen (`keepMapEdgesOffScreen`). Seen diagonally the square map is a
+  diamond, so its corners still show toward the top and bottom of the screen.
 
 ## How the crew and tools behave
 

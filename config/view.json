@@ -3,11 +3,13 @@
   "maxPixelRatio": 2,
   "skyLight": { "darkest": 0.5, "openUpTo": 0.2, "enclosedFrom": 0.75 },
   "sky": {
-    "sunDirection": [0.45, 0.8, 0.3],
+    "sunDirection": [0.45, 0.45, 0.3],
     "sunColour": [1, 0.95, 0.82],
     "zenith": [0.36, 0.58, 0.86],
     "horizon": [0.66, 0.8, 0.89],
     "cloudCover": 0.45,
-    "cloudSpeed": 1
+    "cloudSpeed": 1,
+    "cloudDrop": 35,
+    "sunDrop": 66
   }
 }
