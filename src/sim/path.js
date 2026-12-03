@@ -127,6 +127,10 @@ class SearchTables {
     this.heapCells = new Int32Array(1 << 12);
     this.heapCosts = new Float64Array(1 << 12);
     this.heapSize = 0;
+    // the moves out of the cell being expanded (listMoves)
+    this.moveCells = new Int32Array(MAX_MOVES);
+    this.moveCosts = new Float64Array(MAX_MOVES);
+    this.moveClimbs = new Float64Array(MAX_MOVES);
   }
 
   allocateSlots(capacity) {
@@ -262,6 +266,9 @@ function swap(cells, costs, a, b) {
 const tablePool = [];
 let searchDepth = 0;
 
+/** What a goal test returns when no cell left to search could match. */
+const GIVE_UP = Symbol('give up');
+
 /** The three height changes tried for each horizontal move: level first, then up, then down. */
 const HEIGHT_STEPS = [0, 1, -1];
 
@@ -271,7 +278,8 @@ const HEIGHT_STEPS = [0, 1, -1];
  * Dijkstra, which finds the nearest goal in every direction. Gives up after expanding `limit` cells.
  *
  * Returns { path, end, res } (the cells to walk, not including the start; the goal cell; and what isGoal
- * returned there), or null if no goal is reachable.
+ * returned there), or null if no goal is reachable. A goal test that knows nothing further can match returns
+ * GIVE_UP, which ends the search with null at once instead of flooding on.
  */
 function search(W, start, isGoal, target, limit = 90000) {
   const tables = tablePool[searchDepth] || (tablePool[searchDepth] = new SearchTables());
@@ -284,11 +292,90 @@ function search(W, start, isGoal, target, limit = 90000) {
   }
 }
 
-function runSearch(W, tables, start, isGoal, target, limit) {
+// What a move can end in: a cell someone can't be in, one they stand in, or one they swim in.
+const BLOCKED = 0;
+const STAND = 1;
+const SWIM = 2;
+
+/** The most moves out of one cell: four straight ones on three heights, and four diagonals on the level. */
+const MAX_MOVES = 16;
+
+// whether each straight move on the level (D8's first four) can be made, for the diagonal corner rule
+const levelOpen = [false, false, false, false];
+
+/**
+ * standable() and swimmable() in one, for height y of column `column` (known to be on the map), with the height
+ * of the tree standing in that column (-1 if none).
+ */
+function cellKind(W, column, y, treeHeight) {
+  if (y < 1 || y >= H) return BLOCKED;
+  const layerSize = W.N * W.N;
+  const cell = column + layerSize * y;
+  if (W.vox[cell] !== AIR) return BLOCKED;
+  const below = W.vox[cell - layerSize];
+  if (OP[below]) return treeHeight === y ? BLOCKED : STAND;
+  return swimmingAllowed && below === WATER ? SWIM : BLOCKED;
+}
+
+/**
+ * Every move someone in cell (x, y, z) can make: writes the cells they can move to into `cells`, what each costs
+ * across into `costs` and what it costs to climb or descend into `climbs` (all at least MAX_MOVES long; kept apart
+ * so search() adds them to its running total in a fixed order, which keeps ties breaking the same way), and returns
+ * how many there are. The movement rules live here,
+ * shared by search() and floods: step up or down at most one block, diagonals only on the level and not past a
+ * corner someone couldn't be in, swimming costs SWIM_COST times as much. In D8 order, level first, then up, then
+ * down, which decides how search() breaks ties.
+ */
+function listMoves(W, x, y, z, cells, costs, climbs) {
   const N = W.N;
   const layerSize = N * N;
-  const cellIndex = (x, y, z) => x + N * (z + N * y);
   const vox = W.vox;
+  // stepping up needs room above your head where you stand now
+  const headroom = y + 1 < H && !OP[vox[x + N * z + layerSize * (y + 1)]];
+  let count = 0;
+  for (let move = 0; move < D8.length; move++) {
+    const [dx, dz, stepCost] = D8[move];
+    const diagonal = move >= 4;
+    if (!diagonal) levelOpen[move] = false;
+    const nx = x + dx;
+    const nz = z + dz;
+    if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+    if (diagonal && !(levelOpen[dx > 0 ? 0 : 1] && levelOpen[dz > 0 ? 2 : 3])) continue;
+    const column = nx + N * nz;
+    const treeNumber = W.tgrid[column];
+    const treeHeight = treeNumber ? W.trees[treeNumber - 1].y : -1;
+
+    for (const dy of HEIGHT_STEPS) {
+      if (diagonal && dy) break;
+      const kind = cellKind(W, column, y + dy, treeHeight);
+      if (kind === BLOCKED) continue;
+      if (dy === 0 && !diagonal) levelOpen[move] = true;
+      if (dy === 1 && !headroom) continue;
+      // stepping down needs the space at your current height in front of you to be clear
+      if (dy === -1 && OP[vox[column + layerSize * y]]) continue;
+      cells[count] = column + layerSize * (y + dy);
+      costs[count] = kind === SWIM ? stepCost * SWIM_COST : stepCost;
+      climbs[count] = dy > 0 ? STEP_UP_COST : dy < 0 ? STEP_DOWN_COST : 0;
+      count++;
+    }
+  }
+  return count;
+}
+
+/** Cell number `cell` as [x, y, z], in a world of size N. */
+function cellPosition(N, cell) {
+  const layerSize = N * N;
+  const y = Math.floor(cell / layerSize);
+  const rest = cell - y * layerSize;
+  const z = Math.floor(rest / N);
+  return [rest - z * N, y, z];
+}
+
+function runSearch(W, tables, start, isGoal, target, limit) {
+  const N = W.N;
+  const moveCells = tables.moveCells;
+  const moveCosts = tables.moveCosts;
+  const moveClimbs = tables.moveClimbs;
 
   // estimated remaining cost: octile distance across, plus a little for each level of height difference
   const estimate = target
@@ -298,14 +385,8 @@ function runSearch(W, tables, start, isGoal, target, limit) {
         return dx + dz - 0.586 * Math.min(dx, dz) + Math.abs(y - target[1]) * 0.5;
       }
     : () => 0;
-  function cellPosition(cell) {
-    const y = Math.floor(cell / layerSize);
-    const rest = cell - y * layerSize;
-    const z = Math.floor(rest / N);
-    return [rest - z * N, y, z];
-  }
 
-  const startCell = cellIndex(start[0], start[1], start[2]);
+  const startCell = start[0] + N * (start[2] + N * start[1]);
   tables.costs[tables.slotFor(startCell)] = 0;
   tables.push(startCell, estimate(start[0], start[1], start[2]));
   let expanded = 0;
@@ -316,39 +397,27 @@ function runSearch(W, tables, start, isGoal, target, limit) {
     if (tables.done[slot]) continue;
     tables.done[slot] = 1;
     const costHere = tables.costs[slot];
-    const [x, y, z] = cellPosition(cell);
+    const [x, y, z] = cellPosition(N, cell);
 
     const result = isGoal(x, y, z);
+    if (result === GIVE_UP) return null;
     if (result) {
       const path = [];
-      for (let step = cell; step !== startCell; step = tables.parents[tables.find(step)]) path.push(cellPosition(step));
+      for (let step = cell; step !== startCell; step = tables.parents[tables.find(step)]) path.push(cellPosition(N, step));
       return { path: path.reverse(), end: [x, y, z], res: result };
     }
 
-    for (const [dx, dz, stepCost] of D8) {
-      const nx = x + dx;
-      const nz = z + dz;
-      for (const dy of HEIGHT_STEPS) {
-        const ny = y + dy;
-        const swimming = !standable(W, nx, ny, nz);
-        if (swimming && !swimmable(W, nx, ny, nz)) continue;
-        // diagonals only on the level, and not past a corner someone couldn't be in
-        if (dx && dz && (dy || !walkable(W, x + dx, y, z) || !walkable(W, x, y, z + dz))) continue;
-        // stepping up needs room above your head where you stand now
-        if (dy === 1 && (y + 1 >= H || OP[vox[cellIndex(x, y + 1, z)]])) continue;
-        // stepping down needs the space at your current height in front of you to be clear
-        if (dy === -1 && OP[vox[cellIndex(nx, y, nz)]]) continue;
-
-        const next = cellIndex(nx, ny, nz);
-        const nextSlot = tables.slotFor(next);
-        if (tables.done[nextSlot]) continue;
-        const climbCost = dy > 0 ? STEP_UP_COST : dy < 0 ? STEP_DOWN_COST : 0;
-        const costThere = costHere + (swimming ? stepCost * SWIM_COST : stepCost) + climbCost;
-        if (costThere < tables.costs[nextSlot]) {
-          tables.costs[nextSlot] = costThere;
-          tables.parents[nextSlot] = cell;
-          tables.push(next, costThere + estimate(nx, ny, nz));
-        }
+    const moveCount = listMoves(W, x, y, z, moveCells, moveCosts, moveClimbs);
+    for (let move = 0; move < moveCount; move++) {
+      const next = moveCells[move];
+      const nextSlot = tables.slotFor(next);
+      if (tables.done[nextSlot]) continue;
+      const costThere = costHere + moveCosts[move] + moveClimbs[move];
+      if (costThere < tables.costs[nextSlot]) {
+        tables.costs[nextSlot] = costThere;
+        tables.parents[nextSlot] = cell;
+        const [nx, ny, nz] = cellPosition(N, next);
+        tables.push(next, costThere + estimate(nx, ny, nz));
       }
     }
   }
@@ -368,4 +437,4 @@ for (let dy = -1; dy <= 1; dy++) {
   }
 }
 
-export { label, passable, treeAt, standable, swimmable, walkable, setSwim, canSwim, settle, D8, search, REACH, GRAB };
+export { label, passable, treeAt, standable, swimmable, walkable, setSwim, canSwim, settle, D8, search, GIVE_UP, listMoves, cellPosition, MAX_MOVES, REACH, GRAB };

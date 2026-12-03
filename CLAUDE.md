@@ -100,7 +100,14 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
   still workable. Blocks nobody can reach, or currently judged unsafe (`isBad`, expires after 4 s), don't block.
 - Never dig the block under someone; idle people step off marked blocks; a worker blocked for 3 s gives the job up.
 - A failed search for work floods everywhere that person can reach, so it backs off (`rescanSeconds` doubling up to
-  `maxRescanSeconds`), and wandering doesn't cut it short. Player orders reset it (`c.scan=c.miss=0`).
+  `maxRescanSeconds`), and wandering doesn't cut it short. Player orders reset it (`c.scan=c.miss=0`). Nobody
+  searches when no job is open to them (`anyWorkFor`), and the work search gives up (`GIVE_UP`) once every open block
+  has been judged unsafe.
+- **Movement rules live in one place:** `listMoves` in `sim/path.js`, shared by `search` and the reach flood. `search`
+  keeps its bookkeeping in typed arrays reused between searches (one set per nesting level, since the work search's
+  goal test runs `safeDig` searches). `W.reach` is refreshed by a breadth-first flood spread over updates
+  (`reachCellsPerUpdate`). Performance changes to the sim must keep results identical: compare a crew trace before
+  and after.
 - Deep digs keep a planned one-wide staircase (`stairPlan`). Blocks kept as steps can be forced with "Dig anyway".
 - **Claims:** blocks (`W.claim`), trees and bushes (`.claim`), items (`.res`) and stockpile tiles (`res` count plus
   `rtype`) are reserved by whoever is heading there. Always release on abort.

@@ -9,8 +9,10 @@
 //   W.part     marked block -> which strip of a big dig it belongs to; W.owner strip -> person working it
 //   W.bad      block -> time (ms) it was last judged unsafe to dig (see isBad)
 //   W.force    blocks the player chose to "Dig anyway", skipping the safety check
+//   W.reach    every cell the crew can walk to, refreshed every few seconds while digs are marked (W.reachFlood
+//              is the refresh in progress)
 import { accepts, addItem, placeAt, slotType } from './items.js';
-import { D8, GRAB, REACH, search, settle, standable, swimmable, treeAt, walkable } from './path.js';
+import { D8, GIVE_UP, GRAB, MAX_MOVES, REACH, cellPosition, listMoves, search, settle, standable, swimmable, treeAt, walkable } from './path.js';
 import { rnd3 } from '../util/math.js';
 import { AIR, DROP, H, OP, minable } from '../world/blocks.js';
 import { skyDug } from '../world/light.js';
@@ -76,18 +78,57 @@ function workable(W, x, y, z) {
   return false;
 }
 
-/** Sets W.reach to every cell anyone can currently walk to from the cells in `starts`; refreshed every few seconds. */
-function floodReach(W, starts) {
+/** The most cells a reach flood takes in, so a huge open world can't make it run on and on. */
+const REACH_FLOOD_LIMIT = 250000;
+
+/**
+ * Starts working out everywhere anyone can walk to from the cells in `starts`, for W.reach. The flood runs a slice
+ * at a time (continueReachFlood), because flooding a whole map took a noticeable pause every few seconds while
+ * digging. Until it finishes, the previous W.reach stays in use.
+ */
+function startReachFlood(W, starts) {
   const N = W.N;
   const reached = new Set();
-  for (const start of starts) {
-    if (reached.has(start[0] + N * (start[2] + N * start[1]))) continue;
-    search(W, start, (x, y, z) => {
-      reached.add(x + N * (z + N * y));
-      return false;
-    }, null, 250000);
+  const queue = [];
+  for (const [x, y, z] of starts) {
+    const cell = x + N * (z + N * y);
+    if (reached.has(cell)) continue;
+    reached.add(cell);
+    queue.push(cell);
   }
+  W.reachFlood = { reached, queue, next: 0, moveCells: new Int32Array(MAX_MOVES), moveCosts: new Float64Array(MAX_MOVES) };
+}
+
+/**
+ * Takes up to `cellBudget` more cells into the reach flood (breadth first: only which cells can be reached
+ * matters, not the cheapest way there). When it is done, sets W.reach and returns true.
+ */
+function continueReachFlood(W, cellBudget) {
+  const flood = W.reachFlood;
+  if (!flood) return true;
+  const { reached, queue, moveCells, moveCosts } = flood;
+  // listMoves also reports climbing costs, which a flood ignores
+  const climbs = moveCosts;
+  for (let taken = 0; taken < cellBudget && flood.next < queue.length; taken++) {
+    const [x, y, z] = cellPosition(W.N, queue[flood.next++]);
+    const moveCount = listMoves(W, x, y, z, moveCells, moveCosts, climbs);
+    for (let move = 0; move < moveCount; move++) {
+      const cell = moveCells[move];
+      if (reached.has(cell) || reached.size >= REACH_FLOOD_LIMIT) continue;
+      reached.add(cell);
+      queue.push(cell);
+    }
+  }
+  if (flood.next < queue.length) return false;
   W.reach = reached;
+  W.reachFlood = null;
+  return true;
+}
+
+/** Sets W.reach to every cell anyone can currently walk to from the cells in `starts`, all at once. */
+function floodReach(W, starts) {
+  startReachFlood(W, starts);
+  continueReachFlood(W, Infinity);
 }
 
 /**
@@ -249,6 +290,32 @@ function marksNearby(W, x, y, z) {
   return false;
 }
 
+/** Whether tree `tree` is marked and standing, and free for person `me` to fell. */
+function treeJobOpen(tree, me) {
+  return tree.mark && !tree.gone && !tree.state && (tree.claim == null || tree.claim === me);
+}
+
+/** Whether bush `bush` is marked and ripe, and free for person `me` to pick. */
+function bushJobOpen(bush, me) {
+  return bush.mark && bush.ripe && !bush.gone && (bush.claim == null || bush.claim === me);
+}
+
+/** Whether marked block `block` is free for person `me` to dig: nobody else claimed it, and it isn't judged unsafe. */
+function digJobOpen(W, block, me) {
+  const claim = W.claim.get(block);
+  return (claim === undefined || claim === me) && !isBad(W, block);
+}
+
+/**
+ * Whether there is any job person `me` could take at all, wherever it is: a free marked block, tree or bush. When
+ * there is none, a search for work would flood everywhere they can reach and find nothing, which is the most
+ * expensive search there is; a leftover block judged unsafe used to set one off every few seconds per person.
+ */
+function anyWorkFor(W, me) {
+  for (const block of W.desSet) if (digJobOpen(W, block, me)) return true;
+  return W.trees.some((tree) => treeJobOpen(tree, me)) || W.bushes.some((bush) => bushJobOpen(bush, me));
+}
+
 /** At most this many expensive safety checks per search for work, so one search can't stall a frame. */
 const SAFETY_CHECKS_PER_SEARCH = 16;
 
@@ -260,12 +327,29 @@ const SAFETY_CHECKS_PER_SEARCH = 16;
  *
  * A dig is workable when nobody else claimed it, nobody stands on it, nothing marked above it nearby, and digging
  * it strands no one.
+ *
+ * When no job is left that any cell could still offer, it returns GIVE_UP so the search stops: once every open
+ * block has been judged unsafe (or no safety checks are left this search), and there are no trees or bushes to
+ * take. Without that, a leftover block judged unsafe made each person flood the whole map every few seconds.
  */
 function workGoal(W, me, occupied, preferBlock) {
   const N = W.N;
   const layerSize = N * N;
   const unsafe = W.bad || (W.bad = new Map());
   let safetyChecks = 0;
+  // nothing a search does changes trees or bushes, so look once whether any is worth checking for
+  const treesToCheck = !preferBlock && W.trees.some((tree) => treeJobOpen(tree, me));
+  const bushesToCheck = !preferBlock && W.bushes.some((bush) => bushJobOpen(bush, me));
+  // open blocks this search could still hand out: ones that need a safety check, and ones forced ("Dig anyway")
+  let uncheckedOpen = 0;
+  let forcedOpen = 0;
+  for (const block of W.desSet) {
+    if (!digJobOpen(W, block, me) || (preferBlock && !preferBlock(block))) continue;
+    if (W.force && W.force.has(block)) forcedOpen++;
+    else uncheckedOpen++;
+  }
+  const nothingLeft = () =>
+    !treesToCheck && !bushesToCheck && !forcedOpen && (!uncheckedOpen || safetyChecks >= SAFETY_CHECKS_PER_SEARCH);
 
   /** A block person `me` could dig standing in cell (x, y, z), as a job, or null. */
   function digJobFrom(x, y, z) {
@@ -275,9 +359,7 @@ function workGoal(W, me, occupied, preferBlock) {
       const blockZ = z + dz;
       if (blockX < 0 || blockZ < 0 || blockX >= N || blockZ >= N || blockY < 0 || blockY >= H) continue;
       const block = blockX + N * (blockZ + N * blockY);
-      if (!W.des[block] || isBad(W, block)) continue;
-      const claim = W.claim.get(block);
-      if (claim !== undefined && claim !== me) continue;
+      if (!W.des[block] || !digJobOpen(W, block, me)) continue;
       if (preferBlock && !preferBlock(block)) continue;
       if (occupied.has(block + layerSize)) continue; // someone stands on it
       if (!topFirst(W, blockX, blockY, blockZ)) continue;
@@ -286,6 +368,7 @@ function workGoal(W, me, occupied, preferBlock) {
         safetyChecks++;
         if (!safeDig(W, [x, y, z], [blockX, blockY, blockZ])) {
           unsafe.set(block, W.now || 0);
+          uncheckedOpen--;
           continue;
         }
       }
@@ -295,6 +378,7 @@ function workGoal(W, me, occupied, preferBlock) {
   }
 
   return (x, y, z) => {
+    if (nothingLeft()) return GIVE_UP;
     // nobody works from the water
     if (swimmable(W, x, y, z)) return null;
     // nor stands on a block someone else is about to dig
@@ -307,19 +391,17 @@ function workGoal(W, me, occupied, preferBlock) {
       if (job) return job;
     }
 
-    if (!preferBlock) {
+    if (treesToCheck) {
       for (const [dx, dz] of D8) {
         const tree = treeAt(W, x + dx, z + dz);
-        if (tree && tree.mark && !tree.state && (tree.claim == null || tree.claim === me) && Math.abs(tree.y - y) <= 1) {
-          return { type: 'fell', t: tree };
-        }
+        if (tree && treeJobOpen(tree, me) && Math.abs(tree.y - y) <= 1) return { type: 'fell', t: tree };
       }
     }
 
-    if (!preferBlock && W.bushAt.size) {
+    if (bushesToCheck) {
       for (const [dx, dy, dz] of GRAB) {
         const bush = W.bushAt.get(x + dx + N * (z + dz + N * (y + dy)));
-        if (bush && bush.mark && bush.ripe && (bush.claim == null || bush.claim === me)) return { type: 'forage', b: bush };
+        if (bush && bushJobOpen(bush, me)) return { type: 'forage', b: bush };
       }
     }
     return null;
@@ -362,4 +444,4 @@ function slotGoal(W, type, sameTypeOnly) {
   };
 }
 
-export { initWorldState, setDes, workable, floodReach, topFirst, dig, localCells, reachable, safeDig, isBad, workGoal, itemGoal, slotGoal };
+export { initWorldState, setDes, workable, floodReach, startReachFlood, continueReachFlood, topFirst, dig, localCells, reachable, safeDig, isBad, anyWorkFor, workGoal, itemGoal, slotGoal };

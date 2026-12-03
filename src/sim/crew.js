@@ -25,7 +25,7 @@ import { CFG } from '../config.js';
 import { HAIRS } from '../models.js';
 import { emit, struck } from './events.js';
 import { addItem, placeAt, releaseSlot, reserveSlot, roomFor, unplace } from './items.js';
-import { dig, floodReach, itemGoal, safeDig, slotGoal, workGoal } from './jobs.js';
+import { anyWorkFor, continueReachFlood, dig, itemGoal, safeDig, slotGoal, startReachFlood, workGoal } from './jobs.js';
 import { D8, search, settle, standable, swimmable, treeAt, walkable } from './path.js';
 import { mulberry } from '../util/math.js';
 import { DIG_T } from '../world/blocks.js';
@@ -293,11 +293,7 @@ function createCrew(W, hooks = {}, people = null) {
 
     if (person.scan > now) return false;
 
-    const workWaiting =
-      W.desSet.size ||
-      W.trees.some((tree) => tree.mark && !tree.gone && !tree.state && tree.claim == null) ||
-      W.bushes.some((bush) => bush.mark && bush.ripe && !bush.gone && bush.claim == null);
-    if (workWaiting) {
+    if (anyWorkFor(W, person.id)) {
       const occupied = occupiedBy(cits, person);
       const stripIsMine = (strip) => {
         const owner = W.owner.get(strip);
@@ -579,6 +575,22 @@ function createCrew(W, hooks = {}, people = null) {
     }
   }
 
+  /**
+   * Keeps W.reach (everywhere the crew can walk, used to tell which marked blocks anyone can work) fresh while digs
+   * are marked: a new flood every REACH_REFRESH_MS, done a slice per update so it never stalls a frame.
+   */
+  function refreshReach(now) {
+    if (!W.desSet.size) {
+      W.reachFlood = null;
+      return;
+    }
+    if (!W.reachFlood && (!W.reachT || now - W.reachT > REACH_REFRESH_MS)) {
+      W.reachT = now;
+      startReachFlood(W, cits.map((person) => person.c));
+    }
+    if (W.reachFlood) continueReachFlood(W, JOBS.reachCellsPerUpdate);
+  }
+
   /** Advances the world's living parts and every person by `dt` seconds; `now` is the game clock in ms. */
   function update(dt, now) {
     W.now = now;
@@ -605,10 +617,7 @@ function createCrew(W, hooks = {}, people = null) {
       }
     }
 
-    if (!W.reachT || now - W.reachT > REACH_REFRESH_MS) {
-      W.reachT = now;
-      if (W.desSet.size) floodReach(W, cits.map((person) => person.c));
-    }
+    refreshReach(now);
 
     for (const person of cits) step(person, dt, now);
   }

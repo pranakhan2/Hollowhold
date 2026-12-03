@@ -53,6 +53,9 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
   makes everyone look again at once. Each failed look searches everywhere that person can reach, which is costly on a phone.
 - `jobs.maxMarkedBlocks`: the most blocks that can be marked for digging at once.
 - `jobs.sectorArea`: big digs are split into one strip per person, one strip per this many columns.
+- `jobs.reachCellsPerUpdate`: while digs are marked, the crew works out every few seconds where it can walk (to
+  tell which marked blocks anyone can reach). That flood is spread over several frames, this many cells per
+  update; higher finishes sooner, lower keeps each frame shorter on slow phones.
 - `skins`, `hairColours`, `shirts`, `trousers`: colour choices as `[red, green, blue]`, each 0 to 255.
 
 ## view.json

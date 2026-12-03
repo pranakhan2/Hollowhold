@@ -59,6 +59,65 @@ test('a search run inside another search goal test leaves the outer search intac
   assert.deepEqual(flood(30000), plain, 'and a later search starts clean');
 });
 
+test('the reach flood, done in slices, reaches exactly the cells a full search does', () => {
+  const { W, home } = makeWorld(C, 'lake7');
+  const N = W.N;
+  const bySearch = new Set();
+  C.search(W, home, (x, y, z) => {
+    bySearch.add(x + N * (z + N * y));
+    return false;
+  }, null, 250000);
+  C.startReachFlood(W, [home, home]);
+  let slices = 1;
+  while (!C.continueReachFlood(W, 500)) slices++;
+  assert.ok(slices > 10, 'it took many slices');
+  assert.equal(W.reachFlood, null);
+  assert.deepEqual([...W.reach].sort(), [...bySearch].sort());
+});
+
+/** A flat stone world of size N, ground at height 10 (people stand at 11), with no trees or bushes. */
+function flatJobWorld(N) {
+  const vox = new Uint8Array(N * N * C.H);
+  for (let i = 0; i < N * N; i++) for (let y = 0; y <= 10; y++) vox[i + N * N * y] = y ? C.STONE : C.BEDROCK;
+  const W = { N, vox, hm: new Int16Array(N * N).fill(10), tgrid: new Uint16Array(N * N), trees: [], bushes: [], sea: 1 };
+  C.initWorldState(W);
+  return W;
+}
+
+test('the work search stops as soon as every open block is judged unsafe, with the same answer', () => {
+  // a 3x3 pit two deep whose only way out is one step block: digging the step would strand anyone in the pit
+  const N = 32;
+  const W = flatJobWorld(N);
+  const cellIndex = (x, y, z) => x + N * (z + N * y);
+  for (let z = 10; z <= 12; z++) for (let x = 10; x <= 12; x++) for (let y = 9; y <= 10; y++) W.vox[cellIndex(x, y, z)] = C.AIR;
+  const step = cellIndex(11, 9, 12);
+  W.vox[step] = C.STONE;
+  C.setDes(W, step, true);
+  W.now = 1000;
+  const start = [11, 11, 16];
+  assert.ok(C.anyWorkFor(W, 0), 'the step counts as open work until it is judged');
+
+  const goal = C.workGoal(W, 0, new Set(), null);
+  let cellsTried = 0;
+  const counted = (x, y, z) => {
+    cellsTried++;
+    return goal(x, y, z);
+  };
+  assert.equal(C.search(W, start, counted), null, 'no work found');
+  assert.ok(C.isBad(W, step), 'the step was judged unsafe');
+  assert.ok(cellsTried < 100, `stopped early, after ${cellsTried} cells (about ${N * N} reachable)`);
+  assert.ok(!C.anyWorkFor(W, 0), 'and now nobody looks for work until the judgement expires');
+
+  // without the early stop the search floods everything and finds nothing either
+  W.bad.clear();
+  const fullGoal = C.workGoal(W, 0, new Set(), null);
+  const neverGiveUp = (x, y, z) => {
+    const result = fullGoal(x, y, z);
+    return result === C.GIVE_UP ? null : result;
+  };
+  assert.equal(C.search(W, start, neverGiveUp), null);
+});
+
 /**
  * Runs the real crew loop (sim/crew.js) on a marked area, stepped at the game's frame time with seeded randomness.
  * Marking (and the strips per person) copies what the Dig and Flatten tools do in ui/tools.js.
