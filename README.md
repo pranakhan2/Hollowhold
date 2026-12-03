@@ -4,7 +4,7 @@ A voxel colony game for the browser. Mark areas to dig, flatten, fell or forage,
 crew of four works it out between them.
 
 **Play:** open `index.html` in a browser with WebGL2 (desktop or phone). Once GitHub Pages is switched on,
-the latest version is also published at `https://<your-username>.github.io/<repo-name>/`.
+the latest version is also published at https://pranakhan2.github.io/Hollowhold/.
 
 **Controls:** one finger (or left mouse) orbits, two fingers pan, pinch to zoom, twist to turn. Pick a Jobs or
 Zones tool and drag across the ground to mark an area. Lower the cut level in View to see inside the ground.
