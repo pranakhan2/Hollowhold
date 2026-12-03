@@ -4,6 +4,7 @@ import { W, cut, follow } from '../game/state.js';
 import { setFollow } from '../ui/status.js';
 import { clamp } from '../util/math.js';
 import { H, OP } from '../world/blocks.js';
+import { cv } from './gl.js';
 
 const FOV = (50 * Math.PI) / 180;
 const DEFAULT_SIZE = 128; // used before a world exists
@@ -22,11 +23,43 @@ const LENS_PROBES = [[0, 0, 0], [0.3, 0, 0], [-0.3, 0, 0], [0, 0.3, 0], [0, -0.3
 const GLIDE_IN_RATE = 16; // how fast the camera moves in when something gets in the way
 const EASE_OUT_RATE = 3; // and back out once it clears
 const PEEK_ANGLE = 0.2; // radians either side checked for walls coming into view
+// Zoomed all the way out, the map's sides sit just beyond the screen's sides: the screen shows this share of its width.
+const EDGE_MARGIN = 0.95;
+const CLOSEST_ZOOM = 5;
 
 /** The unit vector from the focus point toward the camera. */
 function camDir() {
   const flat = Math.cos(cam.pitch);
   return [flat * Math.sin(cam.yaw), Math.sin(cam.pitch), flat * Math.cos(cam.yaw)];
+}
+
+/** Half the width of the view, in blocks, at `distance` from the camera (across the focus point). */
+function halfViewWidth(distance) {
+  const aspect = cv.clientWidth / cv.clientHeight || 1;
+  return distance * Math.tan(FOV / 2) * aspect;
+}
+
+/** The furthest the camera may zoom out: where the view across the focus point is just narrower than the map. */
+function maxZoom() {
+  const N = W ? W.N : DEFAULT_SIZE;
+  return Math.max(CLOSEST_ZOOM, ((N / 2) * EDGE_MARGIN) / halfViewWidth(1));
+}
+
+/**
+ * Keeps the map's sides off the screen: limits the zoom (the screen can change shape, as when a phone turns), and
+ * keeps the focus point far enough from the edges that the view across it stays on the map. The view's width runs
+ * along the camera's right vector, (cos yaw, -sin yaw) on the ground, so each axis gets its share of it.
+ */
+function keepMapEdgesOffScreen() {
+  if (cam.dist > maxZoom()) cam.dist = maxZoom();
+  const N = W ? W.N : DEFAULT_SIZE;
+  const halfWidth = halfViewWidth(camD ?? cam.dist);
+  const clampAxis = (value, share) => {
+    const margin = Math.abs(share) * halfWidth;
+    return margin * 2 >= N ? N / 2 : clamp(value, margin, N - margin);
+  };
+  cam.tx = clampAxis(cam.tx, Math.cos(cam.yaw));
+  cam.tz = clampAxis(cam.tz, Math.sin(cam.yaw));
 }
 
 /** The camera's position. */
@@ -109,6 +142,7 @@ function clearAt(distance) {
  * out when it clears, and never sits inside rock.
  */
 function updateCamera(dt) {
+  keepMapEdgesOffScreen();
   const hit = camHit(cam.dist + 1);
   // the hard limit: in front of the first block hit, and with clear air around the lens
   let hardLimit = Math.min(cam.dist, hit - 0.4);
@@ -171,7 +205,7 @@ function rotate(dx, dy) {
  */
 function zoom(factor) {
   const base = factor < 1 && camD !== null ? Math.min(cam.dist, camD) : cam.dist;
-  cam.dist = clamp(base * factor, 5, (W ? W.N : DEFAULT_SIZE) * 4);
+  cam.dist = clamp(base * factor, CLOSEST_ZOOM, maxZoom());
 }
 
 /** Pans by a drag of (dx, dy) pixels, faster when zoomed out. Stops following anyone. */
