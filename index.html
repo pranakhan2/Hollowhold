@@ -12,75 +12,427 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-/* VOICE: a settlement foreman's field kit, terse and practical
-   IDEA: a diorama on a survey table; tools live in a drawer you pull up from the bottom edge
-   PICTURE: the live voxel world fills the whole screen, nothing permanent covers it but the dock
-   COLOUR and TYPE: sky #a9cde3, slate panels #13242e, ember accent #e07a2e; Overpass throughout
-   LAYOUT: status pill top-left, contextual card under it, icon dock along the bottom, sheets slide up above the dock */
-:root{color-scheme:dark;--sky:#a9cde3;--panel:rgba(19,36,46,.92);--ink:#eef3f4;--dim:#a9bcc3;--acc:#e07a2e;--line:rgba(255,255,255,.14);--w:min(440px,calc(100vw - 16px))}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--sky);color:var(--ink);font:15px/1.45 Overpass,system-ui,sans-serif}
-#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
-#c:active{cursor:grabbing}
-button,select,input[type=text]{font:inherit;font-size:16px;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 12px}
-button{cursor:pointer;font-weight:600;white-space:nowrap}
-button.pri{background:var(--acc);border-color:var(--acc);color:#1b1006}
-button.on{background:rgba(224,122,46,.25);border-color:var(--acc)}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-svg{flex:none}
-.card,.pill,.sheet,#dock{background:var(--panel);box-shadow:0 8px 28px rgba(0,0,0,.28);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-#top{position:fixed;top:8px;left:8px;width:min(380px,calc(100vw - 16px));display:grid;gap:8px;z-index:3}
-.pill{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-radius:14px;padding:6px 12px;min-height:48px}
-.pill>div{flex:1}
-.pill b{display:block;font-size:15px;line-height:1.2}
-.pill span{display:block;font-size:13px;font-weight:400;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--dim);flex:none}
-.pill.following .dot{background:var(--acc);box-shadow:0 0 0 4px rgba(224,122,46,.25)}
-.card{border-radius:14px;padding:8px 6px 10px 12px}
-.card.banner{box-shadow:inset 4px 0 0 var(--acc),0 8px 28px rgba(0,0,0,.28)}
-.chead{display:flex;align-items:flex-start;gap:4px}
-.chead>div{flex:1;padding-top:4px}
-.chead b{display:block;font-size:16px}
-.chead span{display:block;font-size:13px;color:var(--dim)}
-.x{width:44px;padding:0;display:grid;place-items:center;background:transparent;border-color:transparent;color:var(--dim)}
-.x:hover{color:var(--ink)}
-.acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;padding-right:6px}
-.acts button{flex:1}
-#busy{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-weight:600;padding:10px 14px;display:none;z-index:5}
-#dock{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);width:var(--w);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;border-radius:18px;padding:6px;z-index:4}
-#dock button{display:grid;justify-items:center;align-content:center;gap:2px;min-height:56px;padding:4px 0;background:transparent;border:0;border-radius:12px;font-size:12px;color:var(--dim)}
-#dock.dbg{grid-template-columns:repeat(6,minmax(0,1fr))}
-#dock button[hidden]{display:none}
-#dock button[aria-expanded=true]{background:rgba(224,122,46,.22);color:var(--ink)}
-.sheet{position:fixed;left:50%;bottom:84px;width:var(--w);max-height:min(62vh,560px);overflow-y:auto;border-radius:18px;padding:8px 8px 14px 14px;display:grid;gap:10px;
-  transform:translate(-50%,24px);opacity:0;visibility:hidden;transition:transform .22s ease,opacity .22s ease,visibility 0s .22s;z-index:3}
-.sheet.open{transform:translate(-50%,0);opacity:1;visibility:visible;transition:transform .22s ease,opacity .22s ease}
-@media(prefers-reduced-motion:reduce){.sheet,.sheet.open{transition:none}}
-.sheet>*:not(.shead){margin-right:6px}
-.shead{display:flex;align-items:center;gap:8px}
-.shead h2{flex:1;margin:0;font-size:19px;font-weight:800;line-height:1.1}
-.sub{margin:0;font-size:13px;color:var(--dim)}
-.check{display:flex;align-items:center;gap:12px;min-height:44px;font-size:15px;cursor:pointer}
-.check input{width:22px;height:22px;margin:0;accent-color:var(--acc)}
-.seed{display:flex;gap:8px}.seed input{flex:1;width:0}
-.wide{width:100%}
-.slot{display:flex;align-items:center;gap:8px}.slot>div{flex:1}.slot b{display:block}.slot span{display:block;font-size:13px;color:var(--dim)}.slot button{min-width:72px}
-.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px}
-.sl{display:grid;font-size:13px;color:var(--dim)}
-.sl b{color:var(--ink);float:right;font-weight:600}
-input[type=range]{width:100%;accent-color:var(--acc);height:36px;margin:0}
-select{width:100%}
-.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.tile{display:flex;align-items:center;gap:10px;text-align:left;min-height:60px;padding:8px 10px;white-space:normal}
-.span2{grid-column:span 2}
-#z-stock{white-space:pre-line}
-.tile small{display:block;font-weight:400;color:var(--dim);font-size:12px;line-height:1.25}
-.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.lbl{font-size:13px;color:var(--dim);min-width:5.5em}
-.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{min-width:48px;padding:0 10px}
-.cutrow{display:flex;gap:8px;align-items:center}
-.plist{display:grid;gap:6px}.person{display:flex;align-items:center;gap:10px;padding:4px 0}.person>div{flex:1}.person b{display:block}.person span{display:block;font-size:13px;color:var(--dim)}
-.person i{width:18px;height:18px;border-radius:50%;border:4px solid;flex:none}.person button{min-width:96px}.cutrow button{width:44px;padding:0;font-size:20px}
+  /* VOICE: a settlement foreman's field kit, terse and practical
+  IDEA: a diorama on a survey table; tools live in a drawer you pull up from the bottom edge
+  PICTURE: the live voxel world fills the whole screen, nothing permanent covers it but the dock
+  COLOUR and TYPE: sky #a9cde3, slate panels #13242e, ember accent #e07a2e; Overpass throughout
+  LAYOUT: status pill top-left, contextual card under it, icon dock along the bottom, sheets slide up above the dock */
+  :root {
+    color-scheme: dark;
+    --sky: #a9cde3;
+    --panel: rgba(19,36,46,.92);
+    --ink: #eef3f4;
+    --dim: #a9bcc3;
+    --acc: #e07a2e;
+    --line: rgba(255,255,255,.14);
+    --w: min(440px,calc(100vw - 16px));
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--sky);
+    color: var(--ink);
+    font: 15px/1.45 Overpass,system-ui,sans-serif;
+  }
+  #c {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: grab;
+  }
+  #c:active {
+    cursor: grabbing;
+  }
+  button, select, input[type=text] {
+    font: inherit;
+    font-size: 16px;
+    color: var(--ink);
+    background: rgba(255,255,255,.08);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+  button {
+    cursor: pointer;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  button.pri {
+    background: var(--acc);
+    border-color: var(--acc);
+    color: #1b1006;
+  }
+  button.on {
+    background: rgba(224,122,46,.25);
+    border-color: var(--acc);
+  }
+  button:focus-visible, select:focus-visible, input:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+  svg {
+    flex: none;
+  }
+  .card, .pill, .sheet, #dock {
+    background: var(--panel);
+    box-shadow: 0 8px 28px rgba(0,0,0,.28);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  #top {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    width: min(380px,calc(100vw - 16px));
+    display: grid;
+    gap: 8px;
+    z-index: 3;
+  }
+  .pill {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 14px;
+    padding: 6px 12px;
+    min-height: 48px;
+  }
+  .pill>div {
+    flex: 1;
+  }
+  .pill b {
+    display: block;
+    font-size: 15px;
+    line-height: 1.2;
+  }
+  .pill span {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--dim);
+    flex: none;
+  }
+  .pill.following .dot {
+    background: var(--acc);
+    box-shadow: 0 0 0 4px rgba(224,122,46,.25);
+  }
+  .card {
+    border-radius: 14px;
+    padding: 8px 6px 10px 12px;
+  }
+  .card.banner {
+    box-shadow: inset 4px 0 0 var(--acc),0 8px 28px rgba(0,0,0,.28);
+  }
+  .chead {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .chead>div {
+    flex: 1;
+    padding-top: 4px;
+  }
+  .chead b {
+    display: block;
+    font-size: 16px;
+  }
+  .chead span {
+    display: block;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .x {
+    width: 44px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border-color: transparent;
+    color: var(--dim);
+  }
+  .x:hover {
+    color: var(--ink);
+  }
+  .acts {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    padding-right: 6px;
+  }
+  .acts button {
+    flex: 1;
+  }
+  #busy {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%,-50%);
+    font-weight: 600;
+    padding: 10px 14px;
+    display: none;
+    z-index: 5;
+  }
+  #dock {
+    position: fixed;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    width: var(--w);
+    display: grid;
+    grid-template-columns: repeat(5,minmax(0,1fr));
+    gap: 2px;
+    border-radius: 18px;
+    padding: 6px;
+    z-index: 4;
+  }
+  #dock button {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 4px 0;
+    background: transparent;
+    border: 0;
+    border-radius: 12px;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  #dock.dbg {
+    grid-template-columns: repeat(6,minmax(0,1fr));
+  }
+  #dock button[hidden] {
+    display: none;
+  }
+  #dock button[aria-expanded=true] {
+    background: rgba(224,122,46,.22);
+    color: var(--ink);
+  }
+  .sheet {
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    width: var(--w);
+    max-height: min(62vh,560px);
+    overflow-y: auto;
+    border-radius: 18px;
+    padding: 8px 8px 14px 14px;
+    display: grid;
+    gap: 10px;
+    transform: translate(-50%,24px);
+    opacity: 0;
+    visibility: hidden;
+    transition: transform .22s ease,opacity .22s ease,visibility 0s .22s;
+    z-index: 3;
+  }
+  .sheet.open {
+    transform: translate(-50%,0);
+    opacity: 1;
+    visibility: visible;
+    transition: transform .22s ease,opacity .22s ease;
+  }
+  @media(prefers-reduced-motion:reduce) {
+    .sheet, .sheet.open {
+      transition: none;
+    }
+  }
+  .sheet>*:not(.shead) {
+    margin-right: 6px;
+  }
+  .shead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .shead h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+  .sub {
+    margin: 0;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .check input {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    accent-color: var(--acc);
+  }
+  .seed {
+    display: flex;
+    gap: 8px;
+  }
+  .seed input {
+    flex: 1;
+    width: 0;
+  }
+  .wide {
+    width: 100%;
+  }
+  .slot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .slot>div {
+    flex: 1;
+  }
+  .slot b {
+    display: block;
+  }
+  .slot span {
+    display: block;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .slot button {
+    min-width: 72px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    gap: 4px 14px;
+  }
+  .sl {
+    display: grid;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .sl b {
+    color: var(--ink);
+    float: right;
+    font-weight: 600;
+  }
+  input[type=range] {
+    width: 100%;
+    accent-color: var(--acc);
+    height: 36px;
+    margin: 0;
+  }
+  select {
+    width: 100%;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 8px;
+  }
+  .tile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    min-height: 60px;
+    padding: 8px 10px;
+    white-space: normal;
+  }
+  .span2 {
+    grid-column: span 2;
+  }
+  #z-stock {
+    white-space: pre-line;
+  }
+  .tile small {
+    display: block;
+    font-weight: 400;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.25;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .lbl {
+    font-size: 13px;
+    color: var(--dim);
+    min-width: 5.5em;
+  }
+  .chips {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .chips button {
+    min-width: 48px;
+    padding: 0 10px;
+  }
+  .cutrow {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .plist {
+    display: grid;
+    gap: 6px;
+  }
+  .person {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+  }
+  .person>div {
+    flex: 1;
+  }
+  .person b {
+    display: block;
+  }
+  .person span {
+    display: block;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .person i {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 4px solid;
+    flex: none;
+  }
+  .person button {
+    min-width: 96px;
+  }
+  .cutrow button {
+    width: 44px;
+    padding: 0;
+    font-size: 20px;
+  }
 </style></head><body>
 <canvas id="c" aria-label="Hollowhold world view"></canvas>
 <div id="top">
@@ -167,7 +519,11 @@ select{width:100%}
 </nav>
 <script>
 // Browsers refuse to load modules from file://, so say how to run it instead of showing a blank world.
-if(location.protocol==='file:'){const b=document.getElementById('busy');b.style.display='block';b.textContent='Run npm run serve and open http://localhost:8000 (modules don\u2019t load from file://).'}
+if (location.protocol === 'file:') {
+  const busyMessage = document.getElementById('busy');
+  busyMessage.style.display = 'block';
+  busyMessage.textContent = 'Run npm run serve and open http://localhost:8000 (modules don\u2019t load from file://).';
+}
 </script>
 <script type="module" src="src/main.js"></script>
 </body></html>

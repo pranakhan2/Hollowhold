@@ -14,15 +14,27 @@ export function loadCore() {
   return { ...math, ...blocks, ...gen, ...mesh, ...light, ...path, ...items, ...jobs, ...models, ...crew };
 }
 
-// A fresh world with its job state, plus the spawn cell the game would use for the crew.
-export function makeWorld(C, seed, opts = {}) {
-  const W = C.generate(seed, opts.size || 128, { mtn: .8, sea: 30, forest: .2, rivers: .5, ...opts.params });
-  C.initWorldState(W); C.label(W);
-  const N = W.N, c = N >> 1;
-  for (let r = 0; r < N; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-    const x = c + dx, z = c + dz;
-    if (W.lab[x + N * z] === W.big && W.hm[x + N * z] > W.sea) return { W, home: [x, W.hm[x + N * z] + 1, z] };
+/**
+ * A fresh world with its job state, plus `home`: the spawn cell the game would use for the crew (the dry land cell
+ * nearest the middle that belongs to the largest walkable region).
+ */
+export function makeWorld(C, seed, options = {}) {
+  const W = C.generate(seed, options.size || 128, { mtn: 0.8, sea: 30, forest: 0.2, rivers: 0.5, ...options.params });
+  C.initWorldState(W);
+  C.label(W);
+  const N = W.N;
+  const middle = N >> 1;
+  // search outward from the middle in square rings
+  for (let ring = 0; ring < N; ring++) {
+    for (let dz = -ring; dz <= ring; dz++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+        const x = middle + dx;
+        const z = middle + dz;
+        const column = x + N * z;
+        if (W.lab[column] === W.big && W.hm[column] > W.sea) return { W, home: [x, W.hm[column] + 1, z] };
+      }
+    }
   }
   throw new Error('no spawn cell');
 }
