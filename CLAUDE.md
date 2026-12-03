@@ -1,0 +1,97 @@
+# Hollowhold: project briefing
+
+Hollowhold is a browser-based voxel colony game in the spirit of Dwarf Fortress. A small crew of citizens digs,
+fells trees, forages and hauls goods to stockpiles on a procedurally generated block world. The player gives
+area orders (dig, flatten, fell, forage, stockpile) and the crew decides who does what.
+
+The owner plays mostly on a **phone**, so every UI change must work at 390 px wide with touch, and performance
+on a mid-range phone matters. He prefers direct, honest feedback: say plainly when something is a bad idea or
+when a trade-off exists.
+
+## Running it
+
+- Open `index.html` in a browser. No build step, no dependencies. WebGL2 is required.
+- `npm test` runs the Node test suite (about 40 s). It must pass before every commit.
+- `npm run serve` serves the folder on http://localhost:8000 if a browser refuses `file://`.
+- Every push runs the tests on GitHub Actions. Pushes to `main` also publish the game to GitHub Pages.
+
+## Current state of the code
+
+Everything lives in one file, `index.html` (about 1,000 lines). It was grown quickly as a prototype.
+The script has two halves:
+
+1. **Engine core**, between `/*CORE*/` and `/*END CORE*/`: no DOM or WebGL. World generation, voxel data,
+   meshing, pathfinding, jobs, items and stockpiles, plus the low-poly model builders. The tests load this
+   section directly (`tests/core.mjs`).
+2. **Game shell**, after `/*END CORE*/`: WebGL setup and shaders, chunk meshes, citizens' behaviour loop,
+   tools and drag regions, picking, the camera, the UI (dock, slide-up sheets, cards) and the render loop.
+
+The first big task is splitting this into ES modules (see Roadmap). Keep behaviour identical while doing it.
+
+## World and data model
+
+- Voxel grid `W.vox` (Uint8Array), index `x + N*(z + N*y)`, height `H = 96`, sizes 64/96/128/192 (default 192).
+  Block ids: `AIR STONE DIRT GRASS SAND GRAVEL SNOW WATER COAL IRON GOLD BEDROCK CLAY`; `OP[b]` is 1 for opaque solids.
+- Generation is deterministic per seed: domain-warped fbm continents, ridged mountains, river channels carved to
+  the water level, slope- and height-based surface blocks, caves, ore blobs. Defaults: mountains 20, water 25,
+  forest 40, rivers 70.
+- Trees, berry bushes, items and citizens are **entities, not voxels**. Trees are instanced low-poly models
+  (`W.trees`, `W.tgrid` column index); bushes are single-cell textured cut-out cubes (`W.bushes`, `W.bushAt`).
+- `W.hm` is the column surface height and must be kept updated when blocks are dug.
+
+## Rules that must not be broken
+
+These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of them.
+
+- **Movement:** a cell is standable when it is air (not water), the block below is solid, and no tree stands
+  there. People step up or down at most one block; diagonals only on the level, without cutting corners.
+  Headroom is one block, so a one-level dig makes a walkable tunnel (the owner chose this, matching DF).
+- **Dig safety (`safeDig`):** digging block B removes only the walkable cell on top of B, and every path through
+  that cell enters and leaves through cells from B's level to two above it. So a dig is allowed only if every
+  one of those neighbouring cells reachable before is still reachable afterwards. This exactly preserves global
+  connectivity. It is checked when a job is chosen **and again when the dig completes**, because two separately
+  safe digs can together strand someone.
+- **Top-down digging (`topFirst`):** a marked block waits while a higher marked block in its 3x3 columns is
+  still workable. Blocks nobody can reach, or currently judged unsafe (`isBad`, expires after 4 s), don't block.
+- Never dig the block under someone; idle people step off marked blocks; a worker blocked for 3 s gives the job up.
+- Deep digs keep a planned one-wide staircase (`stairPlan`). Blocks kept as steps can be forced with "Dig anyway".
+- **Claims:** blocks (`W.claim`), trees and bushes (`.claim`), items (`.res`) and stockpile tiles (`res` count plus
+  `rtype`) are reserved by whoever is heading there. Always release on abort.
+- **Stockpiles:** one item type per tile, up to that item's `cap` (logs 3, berries 4, stone and ore 5). Haulers fill
+  partly used tiles of the same type first.
+
+## Items
+
+`ITEM_TREE` is a category tree; leaves inherit their ancestors' properties (`cap`, `edible`, `nutrition`,
+`spoils`...). `ITEMS[id].path` lists the categories and `isA(type, cat)` tests membership. To add a food, add a
+leaf in the right branch with a `name` and a model index `m`. Empty branches (vegetables, grain, meat, fish,
+prepared meals) are placeholders.
+
+## Rendering notes
+
+- 16x16-column chunks, remeshed only when something in them changes (`markDirty`). Per-vertex AO, flat colours.
+- The normal attribute's 4th byte flags "leaf" geometry, which the shader cuts out with a 16 px texture using
+  triplanar, model-space projection (trees) or world projection (bushes).
+- Above the cut level, terrain is drawn as a one-layer ghost: depth-only pass, then a blended pass with `EQUAL`.
+- Foliage turns see-through only along the line from the camera to each visible citizen.
+- Camera: `cam.dist` is the zoom the player asked for; `camD` is where it actually sits after ray and clearance
+  checks against visible solid blocks. The focus point follows the ground (`groundAt`) and is never allowed below
+  the ground directly beneath it; that was the cause of the camera ending up inside hills.
+
+## Conventions
+
+- Plain modern JavaScript, no frameworks, no runtime dependencies, no bundler unless there is a clear reason.
+- Keep engine logic free of DOM and WebGL so it stays testable in Node. Add a test for every bug fixed.
+- UI text is short, sentence case, and works on a phone. Touch: one finger orbits or draws a region, two fingers
+  pan, pinch and twist.
+- Small, focused commits with clear messages.
+
+## Roadmap
+
+1. **Split into modules** (`src/`): `world/gen`, `world/mesh`, `sim/path`, `sim/jobs`, `sim/items`, `render/`,
+   `ui/`, `main.js`, loaded with `<script type="module">`. Update `tests/core.mjs` to import modules directly.
+2. **Hunger:** a need meter per citizen; eat the nearest edible item; slow down when starving. Uses `nutrition`.
+3. **Stockpile filters** by category (wood only, food only...), built on `isA`.
+4. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
+   inward, with the same safety check as digging) and whether rooms need two-block headroom.
+5. Water flow, falling unsupported blocks, saving and loading, more citizens and skills.
