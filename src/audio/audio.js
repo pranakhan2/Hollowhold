@@ -8,13 +8,13 @@ import { cam, camDir, eyeOf } from '../render/camera.js';
 import { events } from '../sim/events.js';
 import { $ } from '../ui/dom.js';
 import { clamp, cross, nrm } from '../util/math.js';
-import { COAL, GOLD, IRON, STONE } from '../world/blocks.js';
+import { BRICK, COAL, GOLD, IRON, STONE, WOOD } from '../world/blocks.js';
 import { placeSound } from './space.js';
 
 const SETTINGS = CFG.audio;
 const VOLUME_STORAGE_KEY = 'hollowhold.audio';
 // Blocks that ring when struck; the rest thud.
-const HARD_BLOCKS = new Set([STONE, COAL, IRON, GOLD]);
+const HARD_BLOCKS = new Set([STONE, COAL, IRON, GOLD, BRICK]);
 
 // All of these are made on the first tap (see unlock).
 let context = null;
@@ -224,6 +224,24 @@ const RECIPES = {
       burst(out, start, 'bandpass', 1800 * pitch, 1.5, 0.4, 0.002, 0.04);
     }
     return 0.15;
+  },
+  knock(out, start, pitch, kind) {
+    if (kind === WOOD) {
+      // a mallet tapping a plank into place
+      tone(out, start, 'sine', 420 * pitch, 260, 0.45, 0.002, 0.07);
+      burst(out, start, 'bandpass', 1200 * pitch, 2, 0.35, 0.002, 0.04);
+    } else {
+      // a stone tapped into its bed: a short click on rock
+      tone(out, start, 'triangle', 1500 * pitch, 1300, 0.18, 0.002, 0.05);
+      burst(out, start, 'bandpass', 2200 * pitch, 1.5, 0.4, 0.002, 0.03);
+    }
+    return 0.1;
+  },
+  build(out, start, pitch, kind) {
+    // the block settling into place: a low thump, wooden or stony
+    tone(out, start, 'sine', (kind === WOOD ? 150 : 110) * pitch, 60, 0.8, 0.004, 0.16);
+    burst(out, start, 'lowpass', (kind === WOOD ? 700 : 1100) * pitch, 0.7, 0.55, 0.004, 0.14);
+    return 0.22;
   },
 };
 

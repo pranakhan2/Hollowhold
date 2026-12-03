@@ -17,6 +17,18 @@ test('blocks: drops name real items, chances and dig times are sane', () => {
   }
 });
 
+test('items: what an item builds is a real, solid block that gives the item back when dug', () => {
+  const builders = Object.values(C.ITEMS).filter((item) => item.builds);
+  assert.ok(builders.length >= 2, 'stone and logs can be built with');
+  for (const item of builders) {
+    const block = C.BLOCK_ID[item.builds];
+    assert.ok(block !== undefined, `${item.id} builds "${item.builds}", which is not a block`);
+    assert.ok(C.OP[block] && C.minable(block), `${item.builds} is solid and can be dug again`);
+    assert.equal(CFG.blocks[item.builds].drop, item.id, `digging ${item.builds} gives ${item.id} back`);
+    assert.equal(CFG.blocks[item.builds].dropChance ?? 1, 1, 'every time');
+  }
+});
+
 test('items: every item has a stockpile cap and a model', () => {
   for (const [id, item] of Object.entries(C.ITEMS)) {
     assert.ok(Number.isInteger(item.cap) && item.cap >= 1, `${id} cap`);

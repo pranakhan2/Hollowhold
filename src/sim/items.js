@@ -7,6 +7,7 @@
 // A stockpile tile ("slot") is { items, res, rtype }: the items stacked on it, how many haulers are on the way
 // (res), and the item type they are bringing (rtype), which reserves an empty tile for that type.
 import { CFG } from '../config.js';
+import { BLOCK_ID } from '../world/blocks.js';
 import { settle } from './path.js';
 
 // The item catalogue (config/items.json) is a tree: categories hold shared properties, and every item inherits
@@ -32,6 +33,9 @@ const CATS = {};
 
 /** Whether item type `type` belongs to category `category` (at any level), such as isA('berries', 'food'). */
 const isA = (type, category) => ITEMS[type].path.includes(category);
+
+/** BUILDS[type] = the block id an item of `type` becomes when the crew builds with it, for stone and logs. */
+const BUILDS = Object.fromEntries(Object.entries(ITEMS).filter(([, item]) => item.builds).map(([type, item]) => [type, BLOCK_ID[item.builds]]));
 
 /** CAP[type] = how many of an item fit on one stockpile tile (logs 3, berries 4, stone and ore 5). */
 const CAP = Object.fromEntries(Object.entries(ITEMS).map(([type, item]) => [type, item.cap || 5]));
@@ -123,4 +127,4 @@ function freeSlots(W) {
   return count;
 }
 
-export { ITEMS, CATS, isA, CAP, newSlot, slotType, accepts, reserveSlot, releaseSlot, placeAt, unplace, addItem, roomFor, freeSlots };
+export { ITEMS, CATS, isA, BUILDS, CAP, newSlot, slotType, accepts, reserveSlot, releaseSlot, placeAt, unplace, addItem, roomFor, freeSlots };

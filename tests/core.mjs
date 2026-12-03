@@ -6,12 +6,13 @@ import * as light from '../src/world/light.js';
 import * as path from '../src/sim/path.js';
 import * as items from '../src/sim/items.js';
 import * as jobs from '../src/sim/jobs.js';
+import * as build from '../src/sim/build.js';
 import * as models from '../src/models.js';
 import * as crew from '../src/sim/crew.js';
 import * as math from '../src/util/math.js';
 
 export function loadCore() {
-  return { ...math, ...blocks, ...gen, ...mesh, ...light, ...path, ...items, ...jobs, ...models, ...crew };
+  return { ...math, ...blocks, ...gen, ...mesh, ...light, ...path, ...items, ...jobs, ...build, ...models, ...crew };
 }
 
 /**

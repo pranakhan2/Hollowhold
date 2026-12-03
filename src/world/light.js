@@ -4,8 +4,8 @@
 //
 // W.skyT holds, for each layer y, a running total of solid blocks over x and z ((N+1)^2 entries per layer), so
 // counting the solids in any box costs four lookups per layer. It is built once per world (lazily, by the mesher),
-// and dig() keeps it up to date through skyDug. It ignores the cut level: lowering the cut shows the same lighting,
-// not a sunlit cavern.
+// and dig() and place() keep it up to date through skyDug and skyPlaced. It ignores the cut level: lowering the cut
+// shows the same lighting, not a sunlit cavern.
 import { CFG } from '../config.js';
 import { H, OP } from './blocks.js';
 
@@ -33,12 +33,21 @@ function skyTable(W) {
 
 /** Keeps W.skyT exact after the block at (x, y, z) turned from solid to air: every total that included it drops by one. */
 function skyDug(W, x, y, z) {
+  changeSolidCount(W, x, y, z, -1);
+}
+
+/** Keeps W.skyT exact after the block at (x, y, z) turned from air to solid (built): every total including it rises. */
+function skyPlaced(W, x, y, z) {
+  changeSolidCount(W, x, y, z, 1);
+}
+
+function changeSolidCount(W, x, y, z, change) {
   const table = W.skyT;
   if (!table) return;
   const rowLength = W.N + 1;
   const layer = y * rowLength * rowLength;
   for (let j = z + 1; j < rowLength; j++) {
-    for (let i = x + 1; i < rowLength; i++) table[layer + i + rowLength * j]--;
+    for (let i = x + 1; i < rowLength; i++) table[layer + i + rowLength * j] += change;
   }
 }
 
@@ -117,4 +126,4 @@ function skyLight(W, X, Y, Z, axis, side) {
   return 1 - (1 - DARKEST) * enclosure * enclosure * (3 - 2 * enclosure);
 }
 
-export { skyTable, skyDug, solids, skyLight };
+export { skyTable, skyDug, skyPlaced, solids, skyLight };

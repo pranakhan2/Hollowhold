@@ -12,7 +12,9 @@ Each file here is plain JSON (no comments allowed). Change a number, reload the 
 
 ## blocks.json
 
-One entry per diggable block: `stone`, `coal`, `iron`, `gold`, `snow`, `sand`, `gravel`, `dirt`, `grass`, `clay`.
+One entry per diggable block: `stone`, `coal`, `iron`, `gold`, `snow`, `sand`, `gravel`, `dirt`, `grass`, `clay`,
+and the two the crew builds, `brick` (stone bricks) and `wood` (wooden planks). Built blocks give back what they
+were built from every time, so taking a wall down loses nothing.
 
 - `digTime`: seconds a person spends digging it.
 - `drop`: the item it leaves behind, by its id in `items.json`. Leave it out for no drop.
@@ -26,6 +28,8 @@ above it, and its own values win. Properties:
 - `name`: shown in the game.
 - `cap`: how many piles of it fit on one stockpile tile.
 - `m`: which 3D model draws it: 3 logs, 4 stone, 5 coal, 6 iron, 7 gold, 9 berries basket.
+- `builds`: the block one of these makes when the crew builds with it (`brick` from stone, `wood` from logs), by
+  its name in `blocks.json`. Items without it can't be built with.
 - `edible`, `nutrition`, `spoils` (seconds): food properties, for hunger later. Not used yet.
 
 To add a food, add a leaf in the right branch, for example in `vegetable`:
@@ -46,7 +50,7 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
 - `swimSpeed`: blocks per second across the top layer of water. `swimCost`: how much a swum step counts against a
   walked one when choosing a path (2.5 means a bridge up to two and a half times longer is taken instead).
   `swimSink`: how far a swimmer floats below their usual height, in blocks (0.85 puts the water line about chest-high).
-- `work`: seconds to fell a tree, pick a bush, and dig a block that has no `digTime`.
+- `work`: seconds to fell a tree, pick a bush, build a block, and dig a block that has no `digTime`.
 - `jobs.giveUpSeconds`: how long a digger waits for someone to step off a block before giving the job up.
 - `jobs.rescanSeconds`, `jobs.maxRescanSeconds`: when someone finds no work they can reach, they look again after
   `rescanSeconds`, then twice as long after each further miss, up to `maxRescanSeconds`. Any order from the player

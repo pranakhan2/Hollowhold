@@ -8,5 +8,7 @@
   "gravel": { "digTime": 0.8 },
   "dirt":   { "digTime": 0.8 },
   "grass":  { "digTime": 0.9 },
-  "clay":   { "digTime": 0.9 }
+  "clay":   { "digTime": 0.9 },
+  "brick":  { "digTime": 2.0, "drop": "stone" },
+  "wood":   { "digTime": 1.2, "drop": "logs" }
 }

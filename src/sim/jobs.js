@@ -9,6 +9,7 @@
 //   W.part     marked block -> which strip of a big dig it belongs to; W.owner strip -> person working it
 //   W.bad      block -> time (ms) it was last judged unsafe to dig (see isBad)
 //   W.force    blocks the player chose to "Dig anyway", skipping the safety check
+//   W.build    cells marked to be built (see sim/build.js)
 //   W.reach    every cell the crew can walk to, refreshed every few seconds while digs are marked (W.reachFlood
 //              is the refresh in progress)
 import { accepts, addItem, placeAt, slotType } from './items.js';
@@ -24,6 +25,7 @@ function initWorldState(W) {
   W.desSet = new Set();
   W.desTop = new Int16Array(N * N).fill(-1);
   W.claim = new Map();
+  W.build = new Map();
   W.part = new Map();
   W.owner = new Map();
   W.gid = 0;

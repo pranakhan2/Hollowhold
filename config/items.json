@@ -1,7 +1,7 @@
 { "kids": {
   "material": { "name": "Materials", "cap": 5, "kids": {
-    "wood": { "name": "Wood", "kids": { "logs": { "name": "Logs", "m": 3, "cap": 3 } } },
-    "rock": { "name": "Rock", "kids": { "stone": { "name": "Stone", "m": 4 } } },
+    "wood": { "name": "Wood", "kids": { "logs": { "name": "Logs", "m": 3, "cap": 3, "builds": "wood" } } },
+    "rock": { "name": "Rock", "kids": { "stone": { "name": "Stone", "m": 4, "builds": "brick" } } },
     "ore":  { "name": "Ore", "kids": {
       "coal": { "name": "Coal", "m": 5 },
       "iron": { "name": "Iron ore", "m": 6 },

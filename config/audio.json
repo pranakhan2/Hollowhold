@@ -13,7 +13,9 @@
     "creak":  { "volume": 0.35, "cooldown": 0.5,  "maxVoices": 1 },
     "fall":   { "volume": 0.9,  "cooldown": 0.2,  "maxVoices": 2 },
     "forage": { "volume": 0.4,  "cooldown": 0.1,  "maxVoices": 2 },
-    "drop":   { "volume": 0.4,  "cooldown": 0.08, "maxVoices": 2 }
+    "drop":   { "volume": 0.4,  "cooldown": 0.08, "maxVoices": 2 },
+    "knock":  { "volume": 0.4,  "cooldown": 0.06, "maxVoices": 3 },
+    "build":  { "volume": 0.7,  "cooldown": 0.08, "maxVoices": 2 }
   },
   "ambience": { "wind": 0.25, "birds": 0.35, "drips": 0.3 }
 }

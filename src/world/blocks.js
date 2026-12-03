@@ -20,9 +20,12 @@ const IRON = 9;
 const GOLD = 10;
 const BEDROCK = 11;
 const CLAY = 12;
+// built by the crew (sim/jobs.js place): from stone items and from logs
+const BRICK = 13;
+const WOOD = 14;
 
 /** Display names, indexed by block id. */
-const NAMES = ['Air', 'Stone', 'Dirt', 'Grass', 'Sand', 'Gravel', 'Snow', 'Water', 'Coal seam', 'Iron ore', 'Gold vein', 'Bedrock', 'Clay'];
+const NAMES = ['Air', 'Stone', 'Dirt', 'Grass', 'Sand', 'Gravel', 'Snow', 'Water', 'Coal seam', 'Iron ore', 'Gold vein', 'Bedrock', 'Clay', 'Stone bricks', 'Wooden planks'];
 
 /** Colour of each block's top face as [red, green, blue], 0 to 255, indexed by block id. */
 const COL = [
@@ -39,6 +42,8 @@ const COL = [
   [226, 180, 58], // gold
   [50, 50, 56], // bedrock
   [150, 160, 172], // clay
+  [158, 152, 142], // stone bricks
+  [160, 116, 70], // wooden planks
 ];
 
 /** Colour of each block's sides: the same as the top, except grass shows dirt and snow shows stone. */
@@ -48,13 +53,13 @@ SIDE[SNOW] = COL[STONE];
 
 /** OP[block] is 1 for opaque solid blocks (everything but air and water), 0 otherwise. */
 const OP = new Uint8Array(16);
-for (let block = 1; block <= 12; block++) OP[block] = block === WATER ? 0 : 1;
+for (let block = 1; block <= WOOD; block++) OP[block] = block === WATER ? 0 : 1;
 
 /** Whether the crew can dig a block: everything except air, water and the indestructible bedrock. */
 const minable = (block) => block !== AIR && block !== WATER && block !== BEDROCK;
 
 /** Block ids by the names used in config/blocks.json. */
-const BLOCK_ID = { air: AIR, stone: STONE, dirt: DIRT, grass: GRASS, sand: SAND, gravel: GRAVEL, snow: SNOW, water: WATER, coal: COAL, iron: IRON, gold: GOLD, bedrock: BEDROCK, clay: CLAY };
+const BLOCK_ID = { air: AIR, stone: STONE, dirt: DIRT, grass: GRASS, sand: SAND, gravel: GRAVEL, snow: SNOW, water: WATER, coal: COAL, iron: IRON, gold: GOLD, bedrock: BEDROCK, clay: CLAY, brick: BRICK, wood: WOOD };
 
 /** DROP[block] = { item, chance }: the item digging the block leaves, and how often. */
 const DROP = {};
@@ -68,4 +73,4 @@ for (const [name, settings] of Object.entries(CFG.blocks)) {
   if (settings.drop) DROP[id] = { item: settings.drop, chance: settings.dropChance ?? 1 };
 }
 
-export { H, BASE, AIR, STONE, DIRT, GRASS, SAND, GRAVEL, SNOW, WATER, COAL, IRON, GOLD, BEDROCK, CLAY, NAMES, COL, SIDE, OP, BLOCK_ID, minable, DROP, DIG_T };
+export { H, BASE, AIR, STONE, DIRT, GRASS, SAND, GRAVEL, SNOW, WATER, COAL, IRON, GOLD, BEDROCK, CLAY, BRICK, WOOD, NAMES, COL, SIDE, OP, BLOCK_ID, minable, DROP, DIG_T };

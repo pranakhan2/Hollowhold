@@ -3,7 +3,8 @@
 //
 // One crew belongs to one world. createCrew(W, hooks, people) returns its people and the functions that move them.
 //   hooks (all optional): say(text) for messages to the player, dug([x, y, z], person) after a block is dug,
-//     felled(tree) after a tree lands, rand() in place of Math.random (tests pass a seeded one).
+//     built([x, y, z], person) after a block is built, felled(tree) after a tree lands, rand() in place of
+//     Math.random (tests pass a seeded one).
 //   people: saved people to load instead of spawning new ones.
 //
 // A person ("citizen") is a plain object:
@@ -24,7 +25,8 @@
 import { CFG } from '../config.js';
 import { HAIRS } from '../models.js';
 import { emit, struck } from './events.js';
-import { addItem, placeAt, releaseSlot, reserveSlot, roomFor, unplace } from './items.js';
+import { buildGoal, buildable, materialGoal, place, safeBuild, typesWanted } from './build.js';
+import { BUILDS, addItem, placeAt, releaseSlot, reserveSlot, roomFor, unplace } from './items.js';
 import { anyWorkFor, continueReachFlood, dig, itemGoal, safeDig, slotGoal, startReachFlood, workGoal } from './jobs.js';
 import { D8, search, settle, standable, swimmable, treeAt, walkable } from './path.js';
 import { mulberry } from '../util/math.js';
@@ -72,6 +74,7 @@ const SWING_AFTER_STRIKE = 0.28; // the rest of the swing (kept as its own liter
 function createCrew(W, hooks = {}, people = null) {
   const say = hooks.say || (() => {});
   const dug = hooks.dug || (() => {});
+  const built = hooks.built || (() => {});
   const felled = hooks.felled || (() => {});
   const rand = hooks.rand || Math.random;
   const cellIndex = (x, y, z) => x + W.N * (z + W.N * y);
@@ -180,8 +183,9 @@ function createCrew(W, hooks = {}, people = null) {
 
   // Jobs. A job is { type, ... }:
   //   mine { i, b }      dig block i at position b      fell { t }   fell tree t
-  //   forage { b }       pick bush b                     pick { it }  pick up item it
+  //   forage { b }       pick bush b                     pick { it }  pick up item it (forBuild: to build with)
   //   drop { k, sl }     put the carried item on tile sl at cell k
+  //   build { m, i, b }  fill marked cell i (mark m, position b) with the carried item
   //   move, wander, aside   walk somewhere (a player order, idle wandering, or stepping off a marked block)
   // Claims stop two people taking the same block, tree, bush, item or tile; they are released whenever a job ends.
 
@@ -194,6 +198,7 @@ function createCrew(W, hooks = {}, people = null) {
     if (job.type === 'forage' && job.b.claim === person.id) job.b.claim = null;
     if (job.type === 'pick') job.it.res = false;
     if (job.type === 'drop') releaseSlot(job.sl);
+    if (job.type === 'build' && job.m.claim === person.id) job.m.claim = null;
   }
 
   /** Ends the job. Finishing a job looks for work straight away; finishing a wander keeps the back-off. */
@@ -236,6 +241,7 @@ function createCrew(W, hooks = {}, people = null) {
     if (job.type === 'forage') job.b.claim = person.id;
     if (job.type === 'pick') job.it.res = true;
     if (job.type === 'drop') reserveSlot(job.sl, person.carry.type);
+    if (job.type === 'build') job.m.claim = person.id;
     person.path = route.path;
     person.pi = 0;
     person.u = 0;
@@ -256,13 +262,14 @@ function createCrew(W, hooks = {}, people = null) {
   }
 
   /**
-   * Decides what an idle person does next, in order: step off a block marked for digging, follow a move order,
-   * deliver what they carry, take the nearest dig, fell or forage job, haul a loose item to a stockpile.
-   * Returns true if they got something to do.
+   * Decides what an idle person does next, in order: step off a block marked for digging (or out of a cell marked
+   * for building), follow a move order, build with or deliver what they carry, take the nearest dig, fell or forage
+   * job, fetch material for building, haul a loose item to a stockpile. Returns true if they got something to do.
    */
   function think(person, now) {
-    // nobody idles on a block marked for digging
-    if (W.des[cellIndex(person.c[0], person.c[1] - 1, person.c[2])] && !person.moves.length) {
+    // nobody idles on a block marked for digging, or where a block is to go
+    const here = cellIndex(...person.c);
+    if ((W.des[here - W.N * W.N] || W.build.has(here)) && !person.moves.length) {
       stepAside(person);
       if (person.job) return true;
     }
@@ -279,8 +286,16 @@ function createCrew(W, hooks = {}, people = null) {
     }
 
     if (person.carry) {
-      // a tile already holding this type first, then any tile with room
       const type = person.carry.type;
+      // build with it if a marked cell is waiting for it
+      if (BUILDS[type] && typesWanted(W, person.id, new Map()).has(type)) {
+        const route = search(W, person.c, buildGoal(W, person.id, new Set([type]), occupiedBy(cits, person)));
+        if (route) {
+          go(person, route.res, route);
+          return true;
+        }
+      }
+      // otherwise to a stockpile: a tile already holding this type first, then any tile with room
       const route = search(W, person.c, slotGoal(W, type, true), null, 20000) || search(W, person.c, slotGoal(W, type, false));
       if (route) {
         go(person, route.res, route);
@@ -320,6 +335,15 @@ function createCrew(W, hooks = {}, people = null) {
       }
     }
 
+    if (W.build.size) {
+      const route = findBuildWork(person);
+      if (route) {
+        person.miss = 0;
+        go(person, route.res, route);
+        return true;
+      }
+    }
+
     if (W.itemAt.size && W.slots.size) {
       const typesWithRoom = roomFor(W);
       if (!typesWithRoom || typesWithRoom.size) {
@@ -340,6 +364,29 @@ function createCrew(W, hooks = {}, people = null) {
     return false;
   }
 
+  /**
+   * A route to material for building: only for item types that marked cells are waiting for (beyond what others
+   * are already fetching) and that lie somewhere, and only once a cell that can be built is known to be within
+   * reach, so nobody fetches material for a job they can't do.
+   */
+  function findBuildWork(person) {
+    const fetching = new Map();
+    const carried = new Set();
+    for (const other of cits) {
+      if (other.carry) carried.add(other.carry);
+      if (other === person || other.job?.type !== 'pick' || !other.job.forBuild) continue;
+      fetching.set(other.job.it.type, (fetching.get(other.job.it.type) || 0) + 1);
+    }
+    const wanted = typesWanted(W, person.id, fetching);
+    for (const type of wanted) {
+      if (!W.items.some((item) => item.type === type && !item.res && !carried.has(item))) wanted.delete(type);
+    }
+    if (!wanted.size) return null;
+    const site = search(W, person.c, buildGoal(W, person.id, wanted, occupiedBy(cits, person)));
+    if (!site) return null;
+    return search(W, person.c, materialGoal(W, new Set([site.res.m.type])));
+  }
+
   /** Moves someone onto a neighbouring cell that isn't marked for digging (they're in a digger's way). */
   function stepAside(person) {
     if (person.mode === 'walk' && person.job?.type === 'aside') return;
@@ -349,7 +396,7 @@ function createCrew(W, hooks = {}, people = null) {
         const x = person.c[0] + dx;
         const y = person.c[1] + dy;
         const z = person.c[2] + dz;
-        if (!walkable(W, x, y, z) || W.des[x + N * (z + N * (y - 1))]) continue;
+        if (!walkable(W, x, y, z) || W.des[x + N * (z + N * (y - 1))] || W.build.has(x + N * (z + N * y))) continue;
         const route = search(W, person.c, (a, b, c) => a === x && b === y && c === z, [x, y, z], 200);
         if (route) {
           release(person);
@@ -378,6 +425,9 @@ function createCrew(W, hooks = {}, people = null) {
     } else if (job.type === 'forage') {
       if (job.b.gone || !job.b.ripe || !job.b.mark) return release(person), done(person);
       startWork(person, WORK.forageSeconds, job.b.x, job.b.z);
+    } else if (job.type === 'build') {
+      if (W.build.get(job.i) !== job.m || !person.carry) return release(person), done(person);
+      startWork(person, WORK.buildSeconds, job.b[0], job.b[2]);
     } else if (job.type === 'pick') {
       job.it.res = false;
       unplace(W, job.it);
@@ -471,7 +521,8 @@ function createCrew(W, hooks = {}, people = null) {
       person.u = 0;
       person.pi++;
       // a wanderer stops for an order, or for work once their back-off is over
-      if (person.job.type === 'wander' && (person.moves.length || (W.desSet.size && person.scan <= now))) done(person);
+      const workWaiting = (W.desSet.size || W.build.size) && person.scan <= now;
+      if (person.job.type === 'wander' && (person.moves.length || workWaiting)) done(person);
       else if (person.pi >= person.path.length) arrive(person);
     }
   }
@@ -481,6 +532,7 @@ function createCrew(W, hooks = {}, people = null) {
     const swingProgress = (person.act % SWING_SECONDS) / SWING_SECONDS;
     const actBefore = person.act;
     if (job.type === 'mine') digStep(person, job, dt, now, actBefore);
+    else if (job.type === 'build') buildStep(person, job, dt, now, actBefore);
     else if (job.type === 'forage') forageStep(person, job, dt);
     else fellStep(person, job, dt, actBefore, swingProgress);
   }
@@ -514,6 +566,55 @@ function createCrew(W, hooks = {}, people = null) {
       finishDig(job, person);
       done(person);
     }
+  }
+
+  /** Who stands in cell `cell`, or is stepping into it, other than `person`; or undefined. */
+  function someoneIn(cell, person) {
+    return cits.find((other) => {
+      if (other === person) return false;
+      if (cellIndex(...other.c) === cell) return true;
+      return other.path && other.pi < other.path.length && cellIndex(...other.path[other.pi]) === cell;
+    });
+  }
+
+  function buildStep(person, job, dt, now, actBefore) {
+    const item = person.carry;
+    if (W.build.get(job.i) !== job.m || !item) {
+      release(person);
+      return done(person);
+    }
+    // never build where someone stands or is stepping: hold just short of finishing until they move
+    const inTheWay = someoneIn(job.i, person);
+    person.act = inTheWay ? Math.min(person.act, person.dur * 0.95) : person.act + dt;
+    if (inTheWay) {
+      person.wait = (person.wait || 0) + dt;
+      if (inTheWay.mode === 'idle' || inTheWay.job?.type === 'wander') stepAside(inTheWay);
+      if (person.wait > JOBS.giveUpSeconds) {
+        person.wait = 0;
+        release(person);
+        person.scan = now + AFTER_GIVING_UP_MS;
+        return done(person);
+      }
+    } else {
+      person.wait = 0;
+    }
+    const blockId = BUILDS[item.type];
+    if (struck(actBefore, person.act)) emit('knock', job.b[0], job.b[1], job.b[2], blockId);
+    if (person.act < person.dur) return;
+    // checked again now: the cell may have changed, and two separately safe blocks can together strand someone
+    const [x, y, z] = job.b;
+    if (!buildable(W, x, y, z) || !safeBuild(W, person.c, job.b, blockId, occupiedBy(cits, person))) {
+      (W.bad || (W.bad = new Map())).set(job.i, now);
+      release(person);
+      return done(person);
+    }
+    place(W, x, y, z, blockId);
+    person.carry = null;
+    W.items.splice(W.items.indexOf(item), 1);
+    emit('build', x, y, z, blockId);
+    built(job.b, person);
+    release(person);
+    done(person);
   }
 
   function forageStep(person, job, dt) {
