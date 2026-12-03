@@ -59,6 +59,13 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
 
 - `ghostOpacity`: how visible the terrain above the cut level is, from 0 to 1.
 - `maxPixelRatio`: the most screen pixels drawn per CSS pixel. 2 is sharp; 1 is faster on a weak phone.
+- `sky`: the sky and the light. Colours are `[red, green, blue]` from 0 to 1.
+  - `sunDirection`: where the sun is (it is normalised; y is up). It also lights the terrain, so moving it moves
+    the shading too.
+  - `sunColour`: the colour of the sun disc and its glow.
+  - `zenith`, `horizon`: the sky straight up and at the horizon. Distant terrain fades into `horizon`.
+  - `cloudCover`: 0 is a clear sky, 1 nearly overcast.
+  - `cloudSpeed`: how fast clouds drift (1 is a gentle breeze, 0 stops them).
 
 ## audio.json
 

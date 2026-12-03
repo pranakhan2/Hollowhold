@@ -8,12 +8,13 @@ import{chunks,flushDirty}from'./chunks.js';
 import{ID4,U,bushBare,bushRipe,cv,dVao,desV,gl,lineV,models,pg,prevF,prevV,slotV,texBare,texCanopy,texRipe}from'./gl.js';
 import{RX4,RY4,S4,T4,lookAt,mul,persp}from'./mat.js';
 import{rebuildBushes}from'./overlays.js';
+import{drawSky,sky,updateSky}from'./sky.js';
 import{ITEMS}from'../sim/items.js';
 import{keys}from'../ui/input.js';
 import{TOOLINFO}from'../ui/tools.js';
-import{clamp,nrm}from'../util/math.js';
+import{clamp}from'../util/math.js';
 import{H,OP}from'../world/blocks.js';
-const SINK=CFG.crew.swimSink,SKY=[.66,.80,.89],SUN=nrm([.45,.8,.3]),GHOST=CFG.view.ghostOpacity;
+const SINK=CFG.crew.swimSink,GHOST=CFG.view.ghostOpacity;
 // render
 const inst=models.map(()=>[]);
 function drawModel(m,M){gl.uniformMatrix4fv(U.uModel,false,M);gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,0,m.count)}
@@ -45,14 +46,16 @@ function frame(nowMs){
   if(W){flushDirty();if(W.bushDirty)rebuildBushes()}
   const dpr=Math.min(devicePixelRatio||1,CFG.view.maxPixelRatio),w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  updateSky(t);const SKY=sky.horizon;
   gl.viewport(0,0,w,h);gl.clearColor(SKY[0],SKY[1],SKY[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   if(W){
     const e=eyeOf(),M=mul(persp(FOV,w/h,clamp(camD*.2,.04,.3),5000),lookAt(e,[cam.tx,cam.ty,cam.tz])),N=W.N;
-    gl.useProgram(pg);gl.uniformMatrix4fv(U.uM,false,M);gl.uniformMatrix4fv(U.uModel,false,ID4);gl.uniform1f(U.uT,t);gl.uniform3fv(U.uEye,e);gl.uniform3fv(U.uSun,SUN);gl.uniform3fv(U.uFog,SKY);
+    drawSky(e,w/h,t);
+    gl.useProgram(pg);gl.uniformMatrix4fv(U.uM,false,M);gl.uniformMatrix4fv(U.uModel,false,ID4);gl.uniform1f(U.uT,t);gl.uniform3fv(U.uEye,e);gl.uniform3fv(U.uSun,sky.sun);gl.uniform3fv(U.uFog,SKY);
     gl.uniform1f(U.uFogN,camD+N*.35);gl.uniform1f(U.uFogF,camD+N*1.7);
     gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.disable(gl.BLEND);gl.depthMask(true);
     gl.uniform1f(U.uWater,0);gl.uniform1f(U.uAlpha,1);gl.uniform1f(U.uFlat,0);gl.uniform1f(U.uFade,0);
-    for(const c of chunks)if(c.o.count){gl.bindVertexArray(c.o.vao);gl.drawElements(gl.TRIANGLES,c.o.count,gl.UNSIGNED_INT,0)}
+    gl.uniform1f(U.uTer,1);for(const c of chunks)if(c.o.count){gl.bindVertexArray(c.o.vao);gl.drawElements(gl.TRIANGLES,c.o.count,gl.UNSIGNED_INT,0)}gl.uniform1f(U.uTer,0);
     for(const a of inst)a.length=0;
     for(const tr of W.trees)if(!tr.gone&&vis(tr.y))inst[tr.kind].push(tr.x+.5,tr.y,tr.z+.5,tr.s,tr.rot,tr.tilt,tr.fd,tr.tint*(tr.mark?1.28:1));
     for(const[k,a]of W.itemAt){if(!vis(a[0].y))continue;a.forEach((it,j)=>inst[ITEMS[it.type].m].push(it.x+.5+(j%2)*.25-.12,it.y+Math.floor(j/2)*.3,it.z+.5+((j>>1)%2)*.2-.1,it.type==='logs'?.7:1,it.rot,0,0,1))}

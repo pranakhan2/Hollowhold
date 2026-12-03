@@ -47,6 +47,13 @@ test('world defaults sit inside the World panel ranges', () => {
   }
 });
 
+test('sky: colours are 0 to 1, the sun is above the horizon, cloud cover is a fraction', () => {
+  const s = CFG.view.sky;
+  for (const k of ['sunColour', 'zenith', 'horizon']) assert.ok(s[k].length === 3 && s[k].every(x => x >= 0 && x <= 1), k);
+  assert.ok(s.sunDirection.length === 3 && s.sunDirection[1] > 0, 'sun above the horizon');
+  assert.ok(s.cloudCover >= 0 && s.cloudCover <= 1 && s.cloudSpeed >= 0);
+});
+
 test('trees: exactly pine, oak and birch, in that order (the models are built per kind)', () => {
   assert.deepEqual(CFG.nature.trees.kinds.map(k => k.name), ['Pine', 'Oak', 'Birch']);
 });

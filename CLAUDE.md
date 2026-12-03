@@ -104,6 +104,13 @@ prepared meals) are placeholders.
 ## Rendering notes
 
 - 16x16-column chunks, remeshed only when something in them changes (`markDirty`). Per-vertex AO, flat colours.
+- Terrain surface detail: for terrain faces the normal's 4th byte is the material (block id; grass and snow sides
+  are dirt and stone), and the shader's `surface()` shades each material from a tileable 32³ noise cube
+  (`noiseVolume` in `world/noise.js`, texture unit 1) sampled in world space, so it has no seams between blocks.
+  All its texture reads happen before it branches on the material, because mip selection is undefined inside
+  branches that differ between neighbouring pixels. The per-block colour jitter is kept small (±2.5%) for the same reason.
+- Sky (`render/sky.js`): a full-screen pass drawn first, with a gradient, a sun disc and glow, and noise clouds. The `sky`
+  object (from `config/view.json` `sky`) is the one source of sun direction and fog colour for everything drawn.
 - The normal attribute's 4th byte flags "leaf" geometry, which the shader cuts out with a 16 px texture using
   triplanar, model-space projection (trees) or world projection (bushes).
 - Above the cut level, terrain is drawn as a one-layer ghost: depth-only pass, then a blended pass with `EQUAL`.
@@ -167,6 +174,11 @@ prepared meals) are placeholders.
 4. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
    inward, with the same safety check as digging) and whether rooms need two-block headroom.
 5. Water flow, falling unsupported blocks, more citizens and skills. (Saving and loading: done 2026-12-02.)
+6. **Day and night, weather** (planned, not started). Hook: `updateSky(t)` in `render/sky.js`. Day and night moves
+   `sky.sun` and blends `zenith`, `horizon` and `sunColour` over the day, and the terrain lighting and fog follow
+   automatically. Night also needs a moon or ambient floor and maybe lit torches. Weather raises `sky.cover`; rain
+   and snow would be a particle pass, and wind could drive `sky.wind`. A clock would live in the sim (`W.time`) and
+   go into the save.
 
 **Decisions still open**
 
