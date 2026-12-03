@@ -15,10 +15,13 @@ self.addEventListener('activate', e => {
 
 // Every same-origin file the game loads (modules, config, icons) is cached as it is fetched, so after one full
 // online visit the whole game works offline. Other sites (the web font) are left alone.
+// Requests go out with cache: 'no-cache', so the browser always checks the server for a newer copy (cheaply: an
+// unchanged file comes back as 304). Otherwise, for a while after a deploy, its HTTP cache could hand the game a mix
+// of old and new files, such as new code with old settings.
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  e.respondWith(fetch(req).then(res => {
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
     if (res.status === 200) { const copy = res.clone(); e.waitUntil(caches.open(VERSION).then(c => c.put(req, copy))); }
     return res;
   }).catch(() => caches.match(req, { ignoreSearch: true })

@@ -3,29 +3,16 @@
 // on any console error, uncaught exception or blank canvas. Saves a screenshot to test-results/smoke.png.
 // Run: npm run smoke. Needs Chrome (set CHROME=/path/to/chrome if it isn't found). No dependencies: Node's own
 // http server and WebSocket talk to Chrome over the DevTools protocol.
-import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { readFile, mkdir, writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { extname, join, normalize } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { ROOT, serveStatic } from './static-server.mjs';
 
-const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const OUT = join(ROOT, 'test-results');
 const LOAD_TIMEOUT = 60_000;
 const RUN_SECONDS = 4;
-const CONTENT_TYPES = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.json': 'application/json',
-  '.css': 'text/css',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.mp3': 'audio/mpeg',
-  '.webmanifest': 'application/manifest+json',
-};
 const CHROME_PATHS = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
@@ -34,25 +21,6 @@ const CHROME_PATHS = [
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
 ];
-
-/** A static file server for the repo, on a free localhost port. */
-function serve() {
-  const server = createServer(async (request, response) => {
-    const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replace(/^([/\\])+/, '');
-    const file = join(ROOT, path || 'index.html');
-    if (!file.startsWith(ROOT)) {
-      response.writeHead(403).end();
-      return;
-    }
-    try {
-      const body = await readFile(file);
-      response.writeHead(200, { 'content-type': CONTENT_TYPES[extname(file)] || 'application/octet-stream' }).end(body);
-    } catch {
-      response.writeHead(404).end();
-    }
-  });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
-}
 
 function findChrome() {
   const found = [process.env.CHROME, ...CHROME_PATHS].filter(Boolean).find((path) => existsSync(path));
@@ -165,7 +133,7 @@ const COUNT_COLOURS = `new Promise((resolve) => requestAnimationFrame(() => {
 }))`;
 
 async function main() {
-  const server = await serve();
+  const server = await serveStatic(0, '127.0.0.1');
   const port = server.address().port;
   const profile = await mkdtemp(join(tmpdir(), 'hollowhold-smoke-'));
   const { chrome, url } = await launch(profile);

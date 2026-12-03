@@ -10,7 +10,9 @@ when a trade-off exists.
 
 ## Running it
 
-- `npm run serve`, then open http://localhost:8000. No build step, no dependencies. WebGL2 is required.
+- `npm run serve` (`scripts/serve.mjs`), then open http://localhost:8000. No build step, no dependencies. WebGL2 is
+  required. The server sends `Cache-Control: no-cache` so the browser never mixes old and new files after an edit
+  (Python's `http.server`, used before, didn't, and new shader code ran with stale settings).
   Opening `index.html` from disk (`file://`) no longer works: browsers won't load ES modules from it.
 - `npm test` runs the Node test suite (about 40 s, Node 22 or later). It must pass before every commit.
 - `npm run smoke` is the browser smoke test (`scripts/smoke.mjs`): it serves the repo, opens the game in headless
@@ -19,7 +21,8 @@ when a trade-off exists.
   since `npm test` can't see those. No dependencies: it talks to Chrome over the DevTools protocol.
 - Every push runs the tests on GitHub Actions. Pushes to `main` also publish the game to GitHub Pages.
 - It installs as an app (PWA): `manifest.webmanifest`, `icons/`, and `sw.js`. The service worker fetches from the
-  network first and only falls back to its cache offline, so new versions need no cache bump. A new top-level
+  network first (always revalidating, `cache: 'no-cache'`) and only falls back to its cache offline, so new versions
+  need no cache bump. A new top-level
   file the game loads must be added to the `cp` in `.github/workflows/ci.yml` (`tests/pwa.test.mjs` checks this).
 
 ## Code layout

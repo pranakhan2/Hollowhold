@@ -18,8 +18,9 @@ const sky = {
   cover: SKY_CONFIG.cloudCover, // 0 to 1: how much of the sky the clouds fill
   wind: SKY_CONFIG.cloudSpeed,
   // how many degrees lower than they really are the clouds and the sun disc are drawn (see config/README.md)
-  cloudDrop: (SKY_CONFIG.cloudDrop * Math.PI) / 180,
-  sunDrop: (SKY_CONFIG.sunDrop * Math.PI) / 180,
+  // (a missing value counts as 0: NaN reaching the shader blanks the whole sky)
+  cloudDrop: ((SKY_CONFIG.cloudDrop ?? 0) * Math.PI) / 180,
+  sunDrop: ((SKY_CONFIG.sunDrop ?? 0) * Math.PI) / 180,
 };
 
 /** Called every frame with the time in seconds. Empty for now: the hook for day and night, and weather. */
