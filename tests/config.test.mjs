@@ -52,6 +52,8 @@ test('sky: colours are 0 to 1, the sun is above the horizon, cloud cover is a fr
   for (const k of ['sunColour', 'zenith', 'horizon']) assert.ok(s[k].length === 3 && s[k].every(x => x >= 0 && x <= 1), k);
   assert.ok(s.sunDirection.length === 3 && s.sunDirection[1] > 0, 'sun above the horizon');
   assert.ok(s.cloudCover >= 0 && s.cloudCover <= 1 && s.cloudSpeed >= 0);
+  const l = CFG.view.skyLight;
+  assert.ok(l.darkest > 0 && l.darkest <= 1 && l.openUpTo >= 0 && l.openUpTo < l.enclosedFrom && l.enclosedFrom <= 1, 'skyLight');
 });
 
 test('trees: exactly pine, oak and birch, in that order (the models are built per kind)', () => {

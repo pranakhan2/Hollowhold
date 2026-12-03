@@ -3,6 +3,7 @@ import{accepts,addItem,placeAt,slotType}from'./items.js';
 import{D8,GRAB,REACH,search,settle,standable,swimmable,treeAt,walkable}from'./path.js';
 import{rnd3}from'../util/math.js';
 import{AIR,DROP,H,OP,minable}from'../world/blocks.js';
+import{skyDug}from'../world/light.js';
 function initWorldState(W){const{N}=W;W.des=new Uint8Array(N*N*H);W.desSet=new Set();W.desTop=new Int16Array(N*N).fill(-1);W.claim=new Map();W.part=new Map();W.owner=new Map();W.gid=0;
   W.items=[];W.itemAt=new Map();W.slots=new Map();W.time=0;W.bushAt=new Map();for(const b of W.bushes||[])W.bushAt.set(b.x+N*(b.z+N*b.y),b)}
 // designations keep a per-column top so work can go strictly top-down
@@ -18,7 +19,7 @@ function floodReach(W,starts){const N=W.N,set=new Set();for(const s of starts){i
 function topFirst(W,x,y,z){const N=W.N,NN=N*N;for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const a=x+dx,b=z+dz;if(a<0||b<0||a>=N||b>=N)continue;
   const c=a+N*b;for(let t=W.desTop[c];t>y;t--){const j=c+NN*t;if(W.des[j]&&!isBad(W,j)&&workable(W,a,t,b))return false}}return true}
 function dig(W,x,y,z){
-  const N=W.N,i=x+N*(z+N*y),b=W.vox[i];if(!minable(b))return 0;W.vox[i]=AIR;if(W.bad)W.bad.delete(i);
+  const N=W.N,i=x+N*(z+N*y),b=W.vox[i];if(!minable(b))return 0;W.vox[i]=AIR;if(OP[b])skyDug(W,x,y,z);if(W.bad)W.bad.delete(i);
   setDes(W,i,false);
   const c=x+N*z;if(y>=W.hm[c]){let t=y;while(t>0&&!OP[W.vox[x+N*(z+N*t)]])t--;W.hm[c]=t}
   const above=i+N*N,sl=W.slots.get(above),fall=[],bush=W.bushAt&&W.bushAt.get(above);if(bush){bush.gone=true;W.bushAt.delete(above);W.bushDirty=true}

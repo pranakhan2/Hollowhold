@@ -5,18 +5,25 @@
 // open the water is (0 to 100: the share of water in the 5x5 around it), so foam stays thin on narrow rivers.
 import{clamp,hash3}from'../util/math.js';
 import{AIR,BEDROCK,COL,DIRT,GRASS,H,OP,SIDE,SNOW,STONE,WATER}from'./blocks.js';
+import{skyLight}from'./light.js';
 const FACES=[];
 for(let a=0;a<3;a++)for(const s of[1,-1]){const u=(a+1)%3,v=(a+2)%3,n=[0,0,0];n[a]=s;
-  FACES.push({a,s,u,v,n,cs:s>0?[[0,0],[1,0],[1,1],[0,1]]:[[0,0],[0,1],[1,1],[1,0]]})}
+  FACES.push({k:FACES.length,a,s,u,v,n,cs:s>0?[[0,0],[1,0],[1,1],[0,1]]:[[0,0],[0,1],[1,1],[1,0]]})}
 class Buf{constructor(){this.cap=1<<12;this.nv=0;this.ni=0;this.p=new Float32Array(this.cap*3);this.c=new Uint8Array(this.cap*4);this.n=new Int8Array(this.cap*4);this.i=new Uint32Array(this.cap*1.5)}
   ensure(){if(this.nv+4<=this.cap)return;const c=this.cap*2,g=(A,k)=>{const r=new A.constructor(c*k);r.set(A);return r};
     this.p=g(this.p,3);this.c=g(this.c,4);this.n=g(this.n,4);this.i=g(this.i,1.5);this.cap=c}}
 // ghost=true meshes only the solid blocks above the cut level (as the full world sees them), for the see-through overlay
+// one corner cache reused by every mesh call; a stamp per entry says which call filled it, so it never needs clearing
+let skVal=new Float32Array(0),skStamp=new Uint32Array(0),skGen=0;
+function skyCache(n){if(skVal.length<n){skVal=new Float32Array(n);skStamp=new Uint32Array(n)}return skVal}
 function mesh(W,cut,x0,z0,x1,z1,ghost){
   const{vox,N,hm,shade}=W,top=ghost?H-1:Math.min(cut,H-1);
   const at=(x,y,z)=>(x<0||z<0||x>=N||z>=N||y>top)?AIR:y<0?BEDROCK:vox[x+N*(z+N*y)];
   const O=new Buf(),Wt=new Buf(),P=[0,0,0],Q=[0,0,0],T=[0,0,0],aos=[0,0,0,0];
   const occ=a=>OP[at(a[0],a[1],a[2])];
+  // sky visibility (world/light.js), cached per corner and face direction: neighbouring coplanar faces share corners
+  const sw=x1-x0+1,sd=z1-z0+1,skc=ghost?null:skyCache(sw*sd*(H+1)*6),gen=++skGen;
+  const sky=(X,Y,Z,a,s,f)=>{const k=f+6*((X-x0)+sw*((Z-z0)+sd*Y));if(skStamp[k]===gen)return skVal[k];skStamp[k]=gen;return skVal[k]=skyLight(W,X,Y,Z,a,s)};
   // a neighbour at the water's own level that isn't water is shore; the map edge isn't
   const SH=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
   function openness(x,y,z){let w=0;for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){const X=x+dx,Z=z+dz;if(X<0||Z<0||X>=N||Z>=N||vox[X+N*(Z+N*y)]===WATER)w++}return w*4}
@@ -32,10 +39,10 @@ function mesh(W,cut,x0,z0,x1,z1,ghost){
         T[0]=Q[0];T[1]=Q[1];T[2]=Q[2];T[u]+=du;const s1=occ(T);
         T[0]=Q[0];T[1]=Q[1];T[2]=Q[2];T[v]+=dv;const s2=occ(T);
         T[u]+=du;const c=occ(T);ao=s1&&s2?0:3-s1-s2-c}
-      aos[k]=ao;
+      aos[k]=ao;const sk=skc&&!isW?sky(P[0],P[1],P[2],a,s,F.k):1;
       const cc=(a===1?(s>0?col:sc):(P[1]>y?col:sc)),o=B.nv;
       B.p[o*3]=P[0];B.p[o*3+1]=isW&&low&&P[1]>y?y+.88:P[1];B.p[o*3+2]=P[2];
-      B.c[o*4]=clamp(cc[0]*j,0,255);B.c[o*4+1]=clamp(cc[1]*j,0,255);B.c[o*4+2]=clamp(cc[2]*j,0,255);B.c[o*4+3]=shore>=0?shore:ao*85;
+      B.c[o*4]=clamp(cc[0]*j*sk,0,255);B.c[o*4+1]=clamp(cc[1]*j*sk,0,255);B.c[o*4+2]=clamp(cc[2]*j*sk,0,255);B.c[o*4+3]=shore>=0?shore:ao*85;
       B.n[o*4]=n[0]*127;B.n[o*4+1]=n[1]*127;B.n[o*4+2]=n[2]*127;B.n[o*4+3]=mat;B.nv++}
     const I=B.i,q=B.ni;
     if(aos[0]+aos[2]<aos[1]+aos[3]){I[q]=v0+1;I[q+1]=v0+2;I[q+2]=v0+3;I[q+3]=v0+1;I[q+4]=v0+3;I[q+5]=v0}

@@ -92,3 +92,17 @@ test('water surfaces say how open the water is, so foam stays thin on narrow riv
   assert.equal(open.get('15,13'), 100, 'the middle of the lake: all water');
   assert.equal(open.get('12,13'), 60, 'a straight lake shore: 15 of 25');
 });
+
+test('sky light: open ground is lit, a tunnel is darker, its ceiling darkest; digging keeps the table exact', () => {
+  const { W, home: [x, y, z] } = makeWorld(C, 'abc');
+  const N = W.N, K = (a, b, c) => a + N * (c + N * b);
+  assert.ok(C.skyLight(W, x, y, z, 1, 1) > .95, 'open ground');
+  let lit = 0; for (let i = 0; i < N * N; i++) if (C.skyLight(W, i % N, W.hm[i] + 1, i / N | 0, 1, 1) > .9) lit++;
+  assert.ok(lit / (N * N) > .75, `ordinary terrain stays lit (${(lit / N / N * 100).toFixed(0)}% of surfaces)`);
+  // a straight tunnel three blocks under the surface, dug the way the crew digs
+  for (let k = 0; k < 8; k++) C.dig(W, x + k, y - 3, z);
+  const floor = C.skyLight(W, x + 4, y - 3, z, 1, 1), ceil = C.skyLight(W, x + 4, y - 2, z, 1, -1);
+  assert.ok(floor < .85 && ceil <= floor, `tunnel floor ${floor.toFixed(2)}, ceiling ${ceil.toFixed(2)}`);
+  const kept = W.skyT.slice(); C.skyTable(W);
+  assert.deepEqual(kept, W.skyT, 'the table digs update matches one rebuilt from scratch');
+});

@@ -114,6 +114,11 @@ prepared meals) are placeholders.
   sides and corners touch non-water at the same level (`shoreMask` in `world/mesh.js`); the shader draws a lapping
   band at that distance. The normal's 4th byte on water tops is how open the water is (`openness`, share of water in
   the 5x5 around), and the band narrows on one- and two-wide rivers.
+- Sky light (`world/light.js`), a larger-scale AO baked into vertex colours: how much of the space in front of each
+  corner is solid (a near and a far box). `W.skyT` is a per-layer running total of solids, built once per world and
+  updated by `dig()` through `skyDug`. **Anything new that changes blocks (building) must update it too.** It ignores
+  the cut level. Meshing a full 192 world went from about 280 to 420 ms with it.
+- Tree shade (`computeShade`) is cast away from `view.sky.sunDirection`; it is baked, so a moving sun needs it redone.
 - Sky (`render/sky.js`): a full-screen pass drawn first, with a gradient, a sun disc and glow, and noise clouds. The `sky`
   object (from `config/view.json` `sky`) is the one source of sun direction and fog colour for everything drawn.
 - The normal attribute's 4th byte flags "leaf" geometry, which the shader cuts out with a 16 px texture using

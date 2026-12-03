@@ -59,6 +59,10 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
 
 - `ghostOpacity`: how visible the terrain above the cut level is, from 0 to 1.
 - `maxPixelRatio`: the most screen pixels drawn per CSS pixel. 2 is sharp; 1 is faster on a weak phone.
+- `skyLight`: how much open sky darkens the terrain (baked into the blocks, like the corner shading). Each corner
+  looks at the space in front of it; `openUpTo` is the share of that space that can be solid and still count as
+  fully open (so ordinary hills stay lit), `enclosedFrom` the share at which it is fully enclosed and as dark as
+  `darkest` (0.5 is half brightness). Tunnels, pits, gorges and the foot of cliffs fall in between.
 - `sky`: the sky and the light. Colours are `[red, green, blue]` from 0 to 1.
   - `sunDirection`: where the sun is (it is normalised; y is up). It also lights the terrain, so moving it moves
     the shading too.

@@ -68,9 +68,12 @@ function generate(seedStr,N,P){
   }
   return{vox,hm,N,sea,trees,tgrid,bushes,logs:[],maxY:Math.min(maxY+1,H-1),seed};
 }
+// tree shade on the ground: a soft patch cast away from the sun (config view.sky.sunDirection), from a canopy about
+// 2.3 blocks up. Baked, so a moving sun (day and night) would need this redone, or real shadow maps.
+const SUN=CFG.view.sky.sunDirection,SUN_DX=SUN[0]/SUN[1]*2.3,SUN_DZ=SUN[2]/SUN[1]*2.3;
 function computeShade(W){
   const{N}=W,sh=new Float32Array(N*N).fill(1);
-  for(const t of W.trees){if(t.gone)continue;const R=TK[t.kind].r*t.s*1.15,cx=t.x+.5-1.3,cz=t.z+.5-.8;
+  for(const t of W.trees){if(t.gone)continue;const R=TK[t.kind].r*t.s*1.15,cx=t.x+.5-SUN_DX,cz=t.z+.5-SUN_DZ;
     for(let z=Math.floor(cz-R);z<=cz+R;z++)for(let x=Math.floor(cx-R);x<=cx+R;x++){if(x<0||z<0||x>=N||z>=N)continue;
       const d=Math.hypot(x+.5-cx,z+.5-cz)/R;if(d<1)sh[x+N*z]*=1-.3*(1-d*d)}}
   for(let i=0;i<sh.length;i++)if(sh[i]<.58)sh[i]=.58;W.shade=sh;

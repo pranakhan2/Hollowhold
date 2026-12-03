@@ -1,6 +1,7 @@
 {
   "ghostOpacity": 0.32,
   "maxPixelRatio": 2,
+  "skyLight": { "darkest": 0.5, "openUpTo": 0.2, "enclosedFrom": 0.75 },
   "sky": {
     "sunDirection": [0.45, 0.8, 0.3],
     "sunColour": [1, 0.95, 0.82],
