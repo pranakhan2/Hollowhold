@@ -8,7 +8,23 @@ void main(){mat3 R=rY(aJ.z)*rX(aJ.y)*rY(-aJ.z)*rY(aJ.x);vec4 w=uModel*vec4(R*(aP
 if(uWater>.5&&fract(w.y)>.5)w.y+=.05*sin(uT*1.6+w.x*.9+w.z*.7)+.03*sin(uT*2.3-w.z*1.3);
 vW=w.xyz;vC=aC.rgb*aJ.w;vAo=aC.a;vN=mat3(uModel)*(R*aN.xyz);vO=aP;vNo=aN.xyz;vLeaf=aN.w;gl_Position=uM*w;}`;
 const FS=`#version 300 es
-precision highp float;in vec3 vC,vN,vW,vO,vNo;in float vAo,vLeaf;
+precision highp float;precision highp sampler3D;in vec3 vC,vN,vW,vO,vNo;in float vAo,vLeaf;
+uniform sampler3D uNz;uniform float uTer;
+// terrain surface detail: smooth noise sampled in world space, so it runs across neighbouring blocks without seams.
+// m is the block id the mesher put in the normal's 4th byte (grass and snow sides arrive as dirt and stone).
+float nz(vec3 p){return texture(uNz,p*.03125).r-.5;}
+// All four samples are taken before branching on m: texture() picks its mip level from screen-space derivatives,
+// which are undefined inside branches that differ between neighbouring pixels (two materials meeting).
+vec3 surface(float m,vec3 p,vec3 n,vec3 al){float a=nz(p*.8),b=nz(p*3.1+11.),e=nz(p*5.3+2.),c=nz(p*9.7+37.),side=1.-abs(n.y),k=1.;
+if(m==1.||m==11.){float cr=1.-abs(b*2.);k=1.+a*.34+b*.2+c*.14-smoothstep(.93,.99,cr)*.16+side*sin(p.y*8.+a*7.)*.03;if(m==11.)k+=a*.2;}
+else if(m==2.){k=1.+a*.3+b*.22+c*.2+smoothstep(.2,.3,e)*.14;}
+else if(m==3.){k=1.+a*.16+b*.1+c*.34;al*=mix(vec3(1.),vec3(1.12,1.06,.78),clamp(a*2.4,0.,1.));}
+else if(m==4.){float w=dot(p.xz,vec2(.83,.56))*7.+a*9.,rp=pow(.5+.5*sin(w),3.);k=1.+(rp-.3)*.11*max(n.y,0.)+b*.12+c*.12;}
+else if(m==5.){k=.9+smoothstep(-.06,.06,e)*.2+c*.26+b*.1;}
+else if(m==6.){k=1.+a*.07+b*.05;}
+else if(m>=8.&&m<=10.){k=1.+a*.28+b*.2+smoothstep(.17,.26,e)*(m==8.?.18:.4);}
+else if(m==12.){k=1.+a*.12+c*.06+side*sin(p.y*11.+a*5.)*.05;}
+return al*clamp(k,.55,1.4);}
 uniform vec3 uEye,uSun,uFog,uFlatC,uChar[4];uniform int uNC;uniform float uAlpha,uFlat,uWater,uFogN,uFogF,uFade,uTex,uTexK,uGhost,uCut;uniform sampler2D uS;out vec4 o;
 void main(){if(uFlat>.5){o=vec4(uFlatC,uAlpha);return;}
 if(uFade>0.){float k=1.;for(int i=0;i<4;i++){if(i>=uNC)break;vec3 ab=uChar[i]-uEye;float t=clamp(dot(vW-uEye,ab)/dot(ab,ab),0.,1.);
@@ -16,7 +32,8 @@ if(t<.97)k=min(k,smoothstep(uFade*.45,uFade,length(vW-uEye-ab*t)));}
 float h=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453);if(k<h)discard;}
 vec3 n=normalize(vN);float sun=max(dot(n,uSun),0.);float hemi=.5+.5*n.y;
 vec3 amb=mix(vec3(.36,.32,.28),vec3(.62,.70,.82),hemi);
-vec3 al=vC;if(uTex>.5&&vLeaf>.5){vec3 bw=pow(abs(normalize(vNo)),vec3(4.));bw/=bw.x+bw.y+bw.z;vec3 q=vO*uTexK;
+vec3 al=vC;if(uTer>.5)al=surface(floor(vLeaf*127.+.5),vW-n*.01,n,al);
+if(uTex>.5&&vLeaf>.5){vec3 bw=pow(abs(normalize(vNo)),vec3(4.));bw/=bw.x+bw.y+bw.z;vec3 q=vO*uTexK;
 vec4 tx=texture(uS,q.zy)*bw.x+texture(uS,q.xz)*bw.y+texture(uS,q.xy)*bw.z;if(tx.a<.5)discard;al*=tx.rgb/max(tx.a,.5);}
 vec3 c=al*(amb*.8+vec3(1.,.95,.84)*sun*.72)*(.42+.58*vAo);
 if(uWater>.5){vec3 v=normalize(uEye-vW);float fr=pow(1.-max(dot(v,n),0.),3.);c=mix(c,uFog,fr*.32);

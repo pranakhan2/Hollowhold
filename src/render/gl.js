@@ -3,11 +3,17 @@ import{basketGeo,brickGeo,itemGeo,treeGeo}from'../models.js';
 import{FS,VS}from'./shaders.js';
 import{$}from'../ui/dom.js';
 import{mulberry,smooth}from'../util/math.js';
+import{noiseVolume}from'../world/noise.js';
 const cv=$('c'),gl=cv.getContext('webgl2',{antialias:true});
 function sh(t,s){const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(x);return x}
 const pg=gl.createProgram();gl.attachShader(pg,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pg,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pg);
-const U={};for(const k of['uM','uModel','uT','uWater','uEye','uSun','uFog','uFlatC','uAlpha','uFlat','uFogN','uFogF','uFade','uChar','uNC','uTex','uS','uTexK','uGhost','uCut'])U[k]=gl.getUniformLocation(pg,k);
+const U={};for(const k of['uM','uModel','uT','uWater','uEye','uSun','uFog','uFlatC','uAlpha','uFlat','uFogN','uFogF','uFade','uChar','uNC','uTex','uS','uTexK','uGhost','uCut','uNz','uTer'])U[k]=gl.getUniformLocation(pg,k);
 gl.vertexAttrib4f(3,0,0,0,1);gl.vertexAttrib4f(4,0,0,0,1);
+// texture unit 1 holds a tileable 3D noise cube for the whole session: terrain surface detail and the sky's clouds
+const NZ=32,texNoise=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_3D,texNoise);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,NZ,NZ,NZ,0,gl.RED,gl.UNSIGNED_BYTE,noiseVolume(NZ,mulberry(7)));
+for(const[p,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.REPEAT],[gl.TEXTURE_WRAP_T,gl.REPEAT],[gl.TEXTURE_WRAP_R,gl.REPEAT]])gl.texParameteri(gl.TEXTURE_3D,p,v);
+gl.generateMipmap(gl.TEXTURE_3D);gl.activeTexture(gl.TEXTURE0);gl.useProgram(pg);gl.uniform1i(U.uNz,1);
 const ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
 function vbuf(loc,data,size,type,norm,stride){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);if(data)gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,type,norm,stride,0);return b}
 function mkMesh(){const vao=gl.createVertexArray();gl.bindVertexArray(vao);

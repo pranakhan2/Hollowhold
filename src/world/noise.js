@@ -12,4 +12,14 @@ function perlin(rng){
 }
 function fbm(n,x,y,z,oct){let s=0,a=1,f=1,m=0;for(let i=0;i<oct;i++){s+=a*n(x*f,y,z*f);m+=a;a*=.5;f*=2}return s/m}
 
-export{perlin,fbm};
+// A tileable cube of smooth noise (S texels a side, bytes centred on 128) for the shaders: terrain detail and clouds
+// sample it in world or sky space, so it wraps without seams and the GPU's filtering and mipmaps do the smoothing.
+function noiseVolume(S,rng){const n=S*S*S,a=new Float32Array(n),b=new Float32Array(n),I=(x,y,z)=>((x+S)%S)+S*(((y+S)%S)+S*((z+S)%S));
+  for(let i=0;i<n;i++)a[i]=rng();
+  // three wrapped box blurs along each axis make features a few texels wide
+  for(let pass=0;pass<3;pass++)for(const[dx,dy,dz]of[[1,0,0],[0,1,0],[0,0,1]]){
+    for(let z=0;z<S;z++)for(let y=0;y<S;y++)for(let x=0;x<S;x++)b[I(x,y,z)]=(a[I(x-dx,y-dy,z-dz)]+a[I(x,y,z)]+a[I(x+dx,y+dy,z+dz)])/3;a.set(b)}
+  let m=0,v=0;for(let i=0;i<n;i++)m+=a[i];m/=n;for(let i=0;i<n;i++)v+=(a[i]-m)**2;const sd=Math.sqrt(v/n);
+  const o=new Uint8Array(n);for(let i=0;i<n;i++)o[i]=Math.max(0,Math.min(255,Math.round(128+(a[i]-m)/sd*42)));return o}
+
+export{perlin,fbm,noiseVolume};
