@@ -47,7 +47,7 @@ svg{flex:none}
 .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;padding-right:6px}
 .acts button{flex:1}
 #busy{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-weight:600;padding:10px 14px;display:none;z-index:5}
-#dock{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);width:var(--w);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;border-radius:18px;padding:6px;z-index:4}
+#dock{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);width:var(--w);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;border-radius:18px;padding:6px;z-index:4}
 #dock button{display:grid;justify-items:center;align-content:center;gap:2px;min-height:56px;padding:4px 0;background:transparent;border:0;border-radius:12px;font-size:12px;color:var(--dim)}
 #dock button[aria-expanded=true]{background:rgba(224,122,46,.22);color:var(--ink)}
 .sheet{position:fixed;left:50%;bottom:84px;width:var(--w);max-height:min(62vh,560px);overflow-y:auto;border-radius:18px;padding:8px 8px 14px 14px;display:grid;gap:10px;
@@ -58,6 +58,8 @@ svg{flex:none}
 .shead{display:flex;align-items:center;gap:8px}
 .shead h2{flex:1;margin:0;font-size:19px;font-weight:800;line-height:1.1}
 .sub{margin:0;font-size:13px;color:var(--dim)}
+.check{display:flex;align-items:center;gap:12px;min-height:44px;font-size:15px;cursor:pointer}
+.check input{width:22px;height:22px;margin:0;accent-color:var(--acc)}
 .seed{display:flex;gap:8px}.seed input{flex:1;width:0}
 .wide{width:100%}
 .slot{display:flex;align-items:center;gap:8px}.slot>div{flex:1}.slot b{display:block}.slot span{display:block;font-size:13px;color:var(--dim)}.slot button{min-width:72px}
@@ -147,12 +149,19 @@ select{width:100%}
   <p class="sub">One finger orbits. Two fingers pan, pinch to zoom, twist to turn. With a job or zone tool active, one finger drags out the area instead. Keyboard: WASD pan, Q/E turn, comma and period step levels, Esc closes.</p>
 </section>
 
+<section class="sheet" id="s-debug" aria-label="Debug">
+  <div class="shead"><h2>Debug</h2><button class="x" aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <label class="check"><input type="checkbox" id="dbg-swim" checked>Swimming</label>
+  <p class="sub">Off: people only walk on land. Anyone already in the water stays put until they can step out.</p>
+</section>
+
 <nav id="dock" aria-label="Functions">
   <button id="d-world" aria-expanded="false" aria-controls="s-world"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 19.5l6-10 4 6 2.5-3.5 6.5 7.5z"/><path d="M7 12.2l1.5-1.2 1.4 1.4"/><circle cx="17.5" cy="6" r="2"/></svg><span>World</span></button>
   <button id="d-jobs" aria-expanded="false" aria-controls="s-jobs"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 9.5C7 5.5 13 4 19.5 6"/><path d="M12 6.2L5 20"/><path d="M19.5 6c-1 1.6-2.4 2.6-4 3"/></svg><span>Jobs</span></button>
   <button id="d-zones" aria-expanded="false" aria-controls="s-zones"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 12h17M12 3.5v17"/></svg><span>Zones</span></button>
   <button id="d-people" aria-expanded="false" aria-controls="s-people"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19.5c.6-3.4 2.8-5.5 5.5-5.5s4.9 2.1 5.5 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.6 14.3c2.6-.4 4.4 1.4 4.9 4.7"/></svg><span>People</span></button>
   <button id="d-view" aria-expanded="false" aria-controls="s-view"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg><span>View</span></button>
+  <button id="d-debug" aria-expanded="false" aria-controls="s-debug"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="8" width="10" height="12" rx="5"/><path d="M12 12v8M7 13H3M21 13h-4M7 17l-3 2M17 17l3 2M9 8l-2-3M15 8l2-3"/></svg><span>Debug</span></button>
 </nav>
 <script>
 // Browsers refuse to load modules from file://, so say how to run it instead of showing a blank world.

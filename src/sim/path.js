@@ -13,7 +13,9 @@ function treeAt(W,x,z){if(x<0||z<0||x>=W.N||z>=W.N)return null;const t=W.tgrid[x
 function standable(W,x,y,z){const N=W.N;if(x<0||z<0||x>=N||z>=N||y<1||y>=H)return false;const i=x+N*(z+N*y);
   if(W.vox[i]!==AIR||!OP[W.vox[i-N*N]])return false;const t=treeAt(W,x,z);return!(t&&t.y===y)}
 // the top layer of water: an air cell right above water. People swim across it (slower), but can't work from it.
-function swimmable(W,x,y,z){const N=W.N;if(x<0||z<0||x>=N||z>=N||y<1||y>=H)return false;const i=x+N*(z+N*y);return W.vox[i]===AIR&&W.vox[i-N*N]===WATER}
+// Swimming can be switched off (Debug sheet): then nothing is swimmable and every path stays on land.
+let SWIM_ON=true;const setSwim=on=>{SWIM_ON=!!on},canSwim=()=>SWIM_ON;
+function swimmable(W,x,y,z){const N=W.N;if(!SWIM_ON||x<0||z<0||x>=N||z>=N||y<1||y>=H)return false;const i=x+N*(z+N*y);return W.vox[i]===AIR&&W.vox[i-N*N]===WATER}
 const walkable=(W,x,y,z)=>standable(W,x,y,z)||swimmable(W,x,y,z);
 const SWIM_COST=CFG.crew.swimCost;
 function settle(W,x,y,z){const N=W.N;while(y>1&&!OP[W.vox[x+N*(z+N*(y-1))]])y--;return y}
@@ -45,4 +47,4 @@ function search(W,s,isGoal,tgt,lim=90000){
 const REACH=[],GRAB=[];
 for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){GRAB.push([dx,dy,dz]);if(!(dx===0&&dz===0&&dy<=0))REACH.push([dx,dy,dz])}
 
-export{label,passable,treeAt,standable,swimmable,walkable,settle,D8,search,REACH,GRAB};
+export{label,passable,treeAt,standable,swimmable,walkable,setSwim,canSwim,settle,D8,search,REACH,GRAB};

@@ -1,8 +1,10 @@
 // Wiring for the sheets' buttons and sliders.
 import{CFG}from'../config.js';
-import{W,cut,set,tool}from'../game/state.js';
+import{W,cits,cut,set,tool}from'../game/state.js';
 import{build,setCut}from'../game/world.js';
 import{resetCam}from'../render/camera.js';
+import{canSwim,setSwim}from'../sim/path.js';
+import{renderCard}from'./card.js';
 import{$}from'./dom.js';
 import{SHEETS,closeSheets,toggleSheet}from'./sheets.js';
 import{setFollow,status}from'./status.js';
@@ -26,6 +28,11 @@ document.querySelectorAll('[data-depth]').forEach(b=>b.addEventListener('click',
 document.querySelectorAll('[data-speed]').forEach(b=>b.addEventListener('click',()=>{set.speed(+b.dataset.speed);document.querySelectorAll('[data-speed]').forEach(c=>c.classList.toggle('on',c===b));status()}));
 for(const n of SHEETS){$('d-'+n).addEventListener('click',()=>toggleSheet(n));$('s-'+n).querySelector('.x').addEventListener('click',closeSheets)}
 $('pill').addEventListener('click',()=>toggleSheet('people'));
+// Debug sheet: kept across reloads, so a test setup survives an update
+const DBG='hollowhold-debug';let dbg={};try{dbg=JSON.parse(localStorage.getItem(DBG)||'{}')}catch{}
+if(dbg.swim===false)setSwim(false);$('dbg-swim').checked=canSwim();
+$('dbg-swim').addEventListener('change',e=>{setSwim(e.target.checked);dbg.swim=e.target.checked;try{localStorage.setItem(DBG,JSON.stringify(dbg))}catch{}
+  for(const c of cits)c.scan=c.miss=0;renderCard();status()});
 }
 
 export{randSeed,initControls};

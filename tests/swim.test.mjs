@@ -69,3 +69,15 @@ test('someone ordered across the water swims it, floats while in it, and climbs 
   assert.equal(maxSink, 1, 'was fully afloat on the way');
   assert.equal(c.sink, 0, 'back on land, standing at full height');
 });
+
+test('with swimming switched off (Debug sheet), paths stay on land', () => {
+  C.setSwim(false);
+  try {
+    const W = channelWorld();
+    assert.ok(!C.swimmable(W, CH, TOP + 1, 5) && !C.walkable(W, CH, TOP + 1, 5), 'water is no longer walkable');
+    assert.equal(route(W, [5, TOP + 1, 8], [11, TOP + 1, 8]), null, 'no way across without a bridge');
+    const r = route(channelWorld([15]), [5, TOP + 1, 2], [11, TOP + 1, 2]);
+    assert.ok(r && r.path.every(q => C.standable(channelWorld([15]), ...q)), 'the long way round over the bridge, all on land');
+  } finally { C.setSwim(true); }
+  assert.ok(C.canSwim(), 'switched back on');
+});
