@@ -9,7 +9,7 @@ if(uWater>.5&&fract(w.y)>.5)w.y+=.05*sin(uT*1.6+w.x*.9+w.z*.7)+.03*sin(uT*2.3-w.
 vW=w.xyz;vC=aC.rgb*aJ.w;vAo=aC.a;vN=mat3(uModel)*(R*aN.xyz);vO=aP;vNo=aN.xyz;vLeaf=aN.w;gl_Position=uM*w;}`;
 const FS=`#version 300 es
 precision highp float;precision highp sampler3D;in vec3 vC,vN,vW,vO,vNo;in float vAo,vLeaf;
-uniform sampler3D uNz;uniform float uTer;
+uniform sampler3D uNz;uniform float uTer,uT;
 // terrain surface detail: smooth noise sampled in world space, so it runs across neighbouring blocks without seams.
 // m is the block id the mesher put in the normal's 4th byte (grass and snow sides arrive as dirt and stone).
 float nz(vec3 p){return texture(uNz,p*.03125).r-.5;}
