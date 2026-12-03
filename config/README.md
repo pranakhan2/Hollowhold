@@ -48,6 +48,9 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
   `swimSink`: how far a swimmer floats below their usual height, in blocks (0.85 puts the water line about chest-high).
 - `work`: seconds to fell a tree, pick a bush, and dig a block that has no `digTime`.
 - `jobs.giveUpSeconds`: how long a digger waits for someone to step off a block before giving the job up.
+- `jobs.rescanSeconds`, `jobs.maxRescanSeconds`: when someone finds no work they can reach, they look again after
+  `rescanSeconds`, then twice as long after each further miss, up to `maxRescanSeconds`. Any order from the player
+  makes everyone look again at once. Each failed look searches everywhere that person can reach, which is costly on a phone.
 - `jobs.maxMarkedBlocks`: the most blocks that can be marked for digging at once.
 - `jobs.sectorArea`: big digs are split into one strip per person, one strip per this many columns.
 - `skins`, `hairColours`, `shirts`, `trousers`: colour choices as `[red, green, blue]`, each 0 to 255.

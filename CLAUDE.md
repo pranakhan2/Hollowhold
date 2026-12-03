@@ -85,6 +85,8 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
 - **Top-down digging (`topFirst`):** a marked block waits while a higher marked block in its 3x3 columns is
   still workable. Blocks nobody can reach, or currently judged unsafe (`isBad`, expires after 4 s), don't block.
 - Never dig the block under someone; idle people step off marked blocks; a worker blocked for 3 s gives the job up.
+- A failed search for work floods everywhere that person can reach, so it backs off (`rescanSeconds` doubling up to
+  `maxRescanSeconds`), and wandering doesn't cut it short. Player orders reset it (`c.scan=c.miss=0`).
 - Deep digs keep a planned one-wide staircase (`stairPlan`). Blocks kept as steps can be forced with "Dig anyway".
 - **Claims:** blocks (`W.claim`), trees and bushes (`.claim`), items (`.res`) and stockpile tiles (`res` count plus
   `rtype`) are reserved by whoever is heading there. Always release on abort.

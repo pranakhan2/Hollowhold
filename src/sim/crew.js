@@ -38,7 +38,8 @@ function createCrew(W,hooks={},people=null){
     if(j.type==='fell'&&j.t.claim===c.id)j.t.claim=null;
     if(j.type==='forage'&&j.b.claim===c.id)j.b.claim=null;
     if(j.type==='pick')j.it.res=false;if(j.type==='drop')releaseSlot(j.sl)}
-  function done(c){c.job=null;c.mode='idle';c.idle=0;c.path=null;c.scan=0}
+  // finishing a job looks for work straight away; finishing a wander keeps the back-off from failed searches
+  function done(c){if(c.job?.type!=='wander')c.scan=0;c.job=null;c.mode='idle';c.idle=0;c.path=null}
   function abort(c){release(c);if(c.job&&c.job.type==='fell'&&c.mode==='work')c.job.t.tilt=0;done(c)}
   function occFor(me){const s=new Set();for(const o of cits){if(o===me)continue;s.add(K(...o.c));if(o.path&&o.pi<o.path.length)s.add(K(...o.path[o.pi]))}return s}
   function go(c,job,r){c.job=job;
@@ -55,9 +56,11 @@ function createCrew(W,hooks={},people=null){
       const occ=occFor(c),mine=p=>{const o=W.owner.get(p);return o===undefined||o===c.id};
       let r=W.part.size?search(W,c.c,workGoal(W,c.id,occ,i=>{const p=W.part.get(i);return p===undefined||mine(p)}),null,30000):null;
       if(!r){for(const[p,o]of[...W.owner])if(o===c.id)W.owner.delete(p);r=search(W,c.c,workGoal(W,c.id,occ,null))}
-      if(r){go(c,r.res,r);return true}}
-    if(W.itemAt.size&&W.slots.size){const ok=roomFor(W);if(!ok||ok.size){const r=search(W,c.c,itemGoal(W,now,ok));if(r){go(c,r.res,r);return true}}}
-    c.scan=now+1200+rand()*800;return false;
+      if(r){c.miss=0;go(c,r.res,r);return true}}
+    if(W.itemAt.size&&W.slots.size){const ok=roomFor(W);if(!ok||ok.size){const r=search(W,c.c,itemGoal(W,now,ok));if(r){c.miss=0;go(c,r.res,r);return true}}}
+    // nothing reachable: each failed search floods everywhere this person can reach, so wait longer after each one
+    // (player orders reset this through miss=0, scan=0)
+    c.miss=(c.miss||0)+1;c.scan=now+Math.min(JOBS.rescanSeconds*2**(c.miss-1),JOBS.maxRescanSeconds)*1000+rand()*800;return false;
   }
   function stepAside(o){if(o.mode==='walk'&&o.job?.type==='aside')return;const N=W.N;
     for(const[dx,dz]of D8)for(const dy of[0,1,-1]){const x=o.c[0]+dx,y=o.c[1]+dy,z=o.c[2]+dz;if(!walkable(W,x,y,z)||W.des[x+N*(z+N*(y-1))])continue;
@@ -86,7 +89,7 @@ function createCrew(W,hooks={},people=null){
       const want=Math.atan2(nx-p[0],nz-p[2]);let df=want-c.face;df=Math.atan2(Math.sin(df),Math.cos(df));c.face+=df*Math.min(1,dt*12);
       const u=Math.min(c.u,1);c.sink=s0+(s1-s0)*u;c.px=p[0]+.5+(nx-p[0])*u;c.pz=p[2]+.5+(nz-p[2])*u;c.py=p[1]+(ny-p[1])*u+(ny!==p[1]?Math.sin(Math.PI*u)*.35:0);
       if(c.u>=1){c.c=[nx,ny,nz];c.u=0;c.pi++;
-        if(c.job.type==='wander'&&(c.moves.length||W.desSet.size))done(c);
+        if(c.job.type==='wander'&&(c.moves.length||W.desSet.size&&c.scan<=now))done(c);
         else if(c.pi>=c.path.length)arrive(c)}
     }else if(c.mode==='work'){
       const j=c.job,p=(c.act%.85)/.85,a0=c.act;

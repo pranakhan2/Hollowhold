@@ -6,7 +6,7 @@
   "swimSink": 0.85,
   "drawScale": 1.15,
   "work": { "fellSeconds": 2.55, "forageSeconds": 1.6, "digSecondsFallback": 1.5 },
-  "jobs": { "giveUpSeconds": 3, "maxMarkedBlocks": 60000, "sectorArea": 20 },
+  "jobs": { "giveUpSeconds": 3, "rescanSeconds": 1.2, "maxRescanSeconds": 6, "maxMarkedBlocks": 60000, "sectorArea": 20 },
   "names": ["Ada","Bram","Cora","Dev","Elin","Femi","Gus","Hana","Ivo","Juno","Kai","Lena","Milo","Nia","Otto","Pia","Rafi","Sana","Theo","Uma","Vik","Wren","Yara","Zeke"],
   "skins": [[246,214,186],[234,190,152],[208,154,114],[176,120,84],[136,90,60],[100,66,46]],
   "hairColours": [[30,26,24],[64,42,28],[104,68,40],[150,92,48],[220,186,116],[186,84,40],[160,160,166],[44,118,130],[176,76,124]],

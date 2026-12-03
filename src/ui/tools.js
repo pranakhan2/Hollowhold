@@ -52,7 +52,7 @@ function applyRegion(a,b){
   else if(tool==='unzone'){for(const[k,sl]of[...W.slots]){const y=Math.floor(k/(N*N)),rr=k-y*N*N,z=Math.floor(rr/N),x=rr-z*N;
       if(x<r.x0||x>r.x1||z<r.z0||z>r.z1||sl.res)continue;W.slots.delete(k);for(const it of sl.items)placeAt(W,it);n++}say(`Removed ${n} stockpile tile${n===1?'':'s'}`)}
   if(over)say(`Job limit reached (${JOBS.maxMarkedBlocks.toLocaleString()} blocks)`);
-  for(const c of cits)c.scan=0;rebuildDes();rebuildSlots();status();
+  for(const c of cits)c.scan=c.miss=0;rebuildDes();rebuildSlots();status();
 }
 function preview(){if(!drag)return;const{a,b}=drag,r=rectOf(a,b),lo=Math.min(a.y,b.y),hi=Math.max(a.y,b.y);let y0,y1;
   if(tool==='dig'){y0=lo-depth+1;y1=hi+1}else if(tool==='flatten'){y0=lo+1;y1=Math.max(hi+1,lo+4)}
