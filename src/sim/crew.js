@@ -2,6 +2,7 @@
 // One crew belongs to one world. createCrew(W, hooks) returns its people and the functions that move them.
 // hooks (all optional): say(text) for messages to the player, dug([x,y,z], citizen) after a block is dug,
 // felled(tree) after a tree lands, rand() in place of Math.random (tests pass a seeded one).
+// people: saved people to load instead of spawning new ones.
 import{CFG}from'../config.js';
 import{HAIRS}from'../models.js';
 import{emit,struck}from'./events.js';
@@ -13,9 +14,13 @@ import{DIG_T}from'../world/blocks.js';
 import{computeShade}from'../world/gen.js';
 const{size:CREW,walkSpeed:SPEED,work:WORK,jobs:JOBS,names:PNAMES,skins:SKINS,hairColours:HAIRC,shirts:SHIRTS,trousers:PANTS}=CFG.crew;
 const REGROW=CFG.nature.bushes.regrowSeconds;
-function createCrew(W,hooks={}){
+function createCrew(W,hooks={},people=null){
   const say=hooks.say||(()=>{}),dug=hooks.dug||(()=>{}),felled=hooks.felled||(()=>{}),rand=hooks.rand||Math.random;
   const K=(x,y,z)=>x+W.N*(z+W.N*y),cits=[];
+  // saved people (from sim/save.js restore) load idle where they stood; otherwise four new people spawn near the middle
+  if(people)for(const p of people)cits.push({id:p.id,name:p.name,look:p.look,parts:null,c:p.c.slice(),px:p.c[0]+.5,py:p.c[1],pz:p.c[2]+.5,face:p.face,
+    path:null,pi:0,u:0,mode:'idle',job:null,phase:0,act:0,dur:1,idle:0,scan:p.id*300,carry:p.carry,moves:p.moves.map(m=>m.slice())});
+  else{
     const N=W.N,c=N>>1;let sx=c,sz=c;
     outer:for(let r=0;r<N;r++)for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;
       const x=c+dx,z=c+dz;if(W.lab[x+N*z]===W.big&&W.hm[x+N*z]>W.sea){sx=x;sz=z;break outer}}
@@ -26,6 +31,7 @@ function createCrew(W,hooks={}){
       const look={skin:pk(SKINS),hair:pk(HAIRC),shirt:pk(SHIRTS),pants:pk(PANTS),style:pk(HAIRS)};
       const p=(spots[n*9]||spots[spots.length-1]||home).slice();
       cits.push({id:n,name,look,parts:null,c:p,px:p[0]+.5,py:p[1],pz:p[2]+.5,face:r()*6.28,path:null,pi:0,u:0,mode:'idle',job:null,phase:0,act:0,dur:1,idle:r()*4,scan:n*300,carry:null,moves:[]})}
+  }
   // jobs: claims stop two people taking the same block, tree, item or tile
   function release(c){const j=c.job;if(!j)return;
     if(j.type==='mine'&&W.claim.get(j.i)===c.id)W.claim.delete(j.i);

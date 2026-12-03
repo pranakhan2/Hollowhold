@@ -10,9 +10,9 @@ import{renderCard}from'../ui/card.js';
 import{buildPeople,say,status}from'../ui/status.js';
 const SCALE=CFG.crew.drawScale;
 let crew=null,statusT=0;
-function spawnCrew(){
+function spawnCrew(people){
   for(const c of cits)for(const k in c.parts)gl.deleteVertexArray(c.parts[k].vao);
-  crew=createCrew(W,{say,dug,felled});
+  crew=createCrew(W,{say,dug,felled},people);
   for(const c of crew.cits){const parts=humanGeo(c.look);for(const k in parts)parts[k]=mkModel(parts[k],false);c.parts=parts}
   set.cits(crew.cits);buildPeople();
 }

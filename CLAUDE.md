@@ -28,7 +28,7 @@ Modules use minified-style dense lines, as the prototype did; keep that style wh
   `world/mesh.js`, `sim/path.js` (standable cells, A*), `sim/items.js` (catalogue, stockpile tiles),
   `sim/jobs.js` (designations, `dig`, `safeDig`, `topFirst`, goal tests), `sim/crew.js` (the crew's behaviour:
   `createCrew(W, hooks)` spawns people and returns `update`, `think`, `step`...), `sim/events.js` (event queue),
-  `models.js` (low-poly builders).
+  `sim/save.js` (snapshot and restore), `models.js` (low-poly builders).
 - **Game shell:** `game/state.js` (shared state), `game/crew.js` (wraps `sim/crew.js` with 3D models, redraws and
   the status pill),
   `game/world.js` (`build`, cut level), `render/` (WebGL setup, shaders, camera, chunks, overlays, picking,
@@ -41,6 +41,11 @@ Modules use minified-style dense lines, as the prototype did; keep that style wh
   each frame and synthesises every sound with Web Audio, so there are no audio files. To add a sound, emit a new
   event, add a recipe in `RECIPES` and an entry in `config/audio.json` (`tests/audio.test.mjs` checks they match).
   Sound starts on the first tap (browsers require it) and pauses when the page is hidden.
+- **Saves:** `sim/save.js` turns a world and its people into plain data and back (a full snapshot, not seed plus
+  changes, so saves survive changes to world generation); people load idle and pick their work up again.
+  `game/saves.js` keeps slots in IndexedDB (`auto` every minute and when the app is hidden, plus slots 1 to 3), and
+  the game opens on the autosave if there is one. Any change to what a save holds must bump `SAVE_VERSION` and keep
+  loading the previous version, or players lose their colonies; `tests/save.test.mjs` checks a save round trip.
 - `window.__lab` (in `start.js`) is a debug hook for poking at the game from the console or a browser test.
 
 ## Config
@@ -152,7 +157,7 @@ prepared meals) are placeholders.
 3. **Stockpile filters** by category (wood only, food only...), built on `isA`.
 4. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
    inward, with the same safety check as digging) and whether rooms need two-block headroom.
-5. Water flow, falling unsupported blocks, saving and loading, more citizens and skills.
+5. Water flow, falling unsupported blocks, more citizens and skills. (Saving and loading: done 2026-12-02.)
 
 **Decisions still open**
 

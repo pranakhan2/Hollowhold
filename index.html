@@ -60,6 +60,7 @@ svg{flex:none}
 .sub{margin:0;font-size:13px;color:var(--dim)}
 .seed{display:flex;gap:8px}.seed input{flex:1;width:0}
 .wide{width:100%}
+.slot{display:flex;align-items:center;gap:8px}.slot>div{flex:1}.slot b{display:block}.slot span{display:block;font-size:13px;color:var(--dim)}.slot button{min-width:72px}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px}
 .sl{display:grid;font-size:13px;color:var(--dim)}
 .sl b{color:var(--ink);float:right;font-weight:600}
@@ -96,7 +97,10 @@ select{width:100%}
     <label class="sl"><span>Forest <b id="v-forest"></b></span><input type="range" id="forest" min="0" max="100"></label>
     <label class="sl"><span>Rivers <b id="v-rivers"></b></span><input type="range" id="rivers" min="0" max="100"></label>
   </div>
-  <p class="sub">Sliders rebuild the same seed. A new world replaces your people, jobs and stockpiles.</p>
+  <p class="sub">Sliders rebuild the same seed. A new world replaces this colony; save it to a slot first to come back to it.</p>
+  <div class="shead"><h2 style="font-size:16px">Saves</h2></div>
+  <div id="saves" class="plist"></div>
+  <p class="sub">Your colony saves itself every minute and when you leave the app, and carries on when you come back.</p>
 </section>
 
 <section class="sheet" id="s-jobs" aria-label="Jobs">
