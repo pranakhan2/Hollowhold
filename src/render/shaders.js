@@ -19,7 +19,7 @@ vec3 surface(float m,vec3 p,vec3 n,vec3 al){float a=nz(p*.8),b=nz(p*3.1+11.),e=n
 if(m==1.||m==11.){float cr=1.-abs(b*2.);k=1.+a*.34+b*.2+c*.14-smoothstep(.93,.99,cr)*.16+side*sin(p.y*8.+a*7.)*.03;if(m==11.)k+=a*.2;}
 else if(m==2.){k=1.+a*.3+b*.22+c*.2+smoothstep(.2,.3,e)*.14;}
 else if(m==3.){k=1.+a*.16+b*.1+c*.34;al*=mix(vec3(1.),vec3(1.12,1.06,.78),clamp(a*2.4,0.,1.));}
-else if(m==4.){float w=dot(p.xz,vec2(.83,.56))*7.+a*9.,rp=pow(.5+.5*sin(w),3.);k=1.+(rp-.3)*.11*max(n.y,0.)+b*.12+c*.12;}
+else if(m==4.){float w=dot(p.xz,vec2(.83,.56))*4.+a*12.,rp=pow(.5+.5*sin(w),2.),pt=smoothstep(-.05,.15,b);k=1.+(rp-.37)*.045*max(n.y,0.)*pt+b*.1+c*.08;}
 else if(m==5.){k=.9+smoothstep(-.06,.06,e)*.2+c*.26+b*.1;}
 else if(m==6.){k=1.+a*.07+b*.05;}
 else if(m>=8.&&m<=10.){k=1.+a*.28+b*.2+smoothstep(.17,.26,e)*(m==8.?.18:.4);}
