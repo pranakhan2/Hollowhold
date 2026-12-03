@@ -31,7 +31,9 @@ const TOOLINFO = {
     verb: 'build',
     col: [0.45, 0.78, 1],
     hint: () =>
-      `Drag across the ground to build ${builtName()} ${buildHeight} high` + (buildShape === 'outline' ? ', around the edges only' : ''),
+      `Drag across the ground to build ${builtName()} ${buildHeight} high` +
+      (buildShape === 'outline' ? ', around the edges only' : '') +
+      '; tap the side of a block to build against it',
   },
   fell: { name: 'Fell trees', verb: 'mark trees', col: [0.45, 0.85, 0.35], hint: () => 'Drag over trees to mark them for felling' },
   forage: {
@@ -118,6 +120,7 @@ function applyRegion(a, b) {
   const mark = digMarker(region);
 
   if (tool === 'dig') digRegion(region, forEachColumn, mark);
+  else if (tool === 'build' && sameBlock(a, b)) buildAgainst(region, a);
   else if (tool === 'build') buildRegion(region, forEachColumn);
   else if (tool === 'flatten') {
     const level = Math.min(a.y, b.y);
@@ -198,6 +201,36 @@ function digRegion(region, forEachColumn, mark) {
   say(n ? `Marked ${n} blocks to dig` + (stairs.size ? `, keeping a ${stairs.size}-step staircase` : '') : 'Nothing diggable there');
 }
 
+/** Whether two picked blocks are the same block (a tap rather than a drag). */
+const sameBlock = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
+
+/** The cell in front of the face of picked block `hit` that was tapped, as [x, y, z]. */
+const cellInFront = (hit) => [hit.x + hit.face[0], hit.y + hit.face[1], hit.z + hit.face[2]];
+
+/**
+ * Whether cell (x, y, z) could be marked to build: on the map, open air, and not a tree, bush or stockpile tile.
+ * (Whether it has support yet doesn't matter: the cells under a mark may be marked too.)
+ */
+function markable(x, y, z) {
+  if (x < 0 || z < 0 || x >= W.N || z >= W.N || y < 1 || y >= H) return false;
+  const cell = K(x, y, z);
+  const tree = treeAt(W, x, z);
+  return W.vox[cell] === AIR && !(tree && y >= tree.y) && !W.bushAt.has(cell) && !W.slots.has(cell);
+}
+
+/**
+ * Build by tapping: marks the cell in front of the tapped face, and the cells above it up to `buildHeight`. Tapping
+ * the side of a cliff or wall puts a block against it, with or without ground under it, which is how stairs, ledges
+ * and bridges are made.
+ */
+function buildAgainst(region, hit) {
+  const [x, y, z] = cellInFront(hit);
+  for (let level = y; level < y + buildHeight && markable(x, level, z); level++) {
+    if (markBuild(W, K(x, level, z), buildType)) region.count++;
+  }
+  reportMarked(region.count);
+}
+
 /**
  * Build: marks `buildHeight` cells above the ground in each column (only the edge columns for walls), from the top
  * at or below the cut level, stopping at anything in the way: a block, a tree, a bush or a stockpile tile.
@@ -210,18 +243,19 @@ function buildRegion(region, forEachColumn) {
     if (buildShape === 'outline' && inside) return;
     const top = colTop(x, z);
     if (top < 1) return;
-    const tree = treeAt(W, x, z);
-    for (let y = top + 1; y <= top + buildHeight && y < H; y++) {
-      const cell = x + N * (z + N * y);
-      if (W.vox[cell] !== AIR || (tree && y >= tree.y) || W.bushAt.has(cell) || W.slots.has(cell)) break;
+    for (let y = top + 1; y <= top + buildHeight && markable(x, y, z); y++) {
       if (W.build.size >= JOBS.maxMarkedBlocks) {
         region.overLimit = true;
         return;
       }
-      if (markBuild(W, cell, buildType)) region.count++;
+      if (markBuild(W, x + N * (z + N * y), buildType)) region.count++;
     }
   });
-  const n = region.count;
+  reportMarked(region.count);
+}
+
+/** Says how many cells were marked to build, and whether there is anything to build them from. */
+function reportMarked(n) {
   if (!n) {
     say('Nothing to build on there');
     return;
@@ -311,6 +345,11 @@ function preview() {
   } else if (tool === 'flatten') {
     bottom = low + 1;
     top = Math.max(high + 1, low + 4);
+  } else if (tool === 'build' && sameBlock(a, b)) {
+    // a tap: the cell in front of the tapped face, and the ones above it
+    const [x, y, z] = cellInFront(a);
+    showPreview([x, y, z], [x + 1, y + buildHeight, z + 1], `lift your finger to ${TOOLINFO[tool].verb} here`);
+    return;
   } else if (tool === 'build') {
     bottom = low + 1;
     top = high + 1 + buildHeight;
@@ -322,11 +361,18 @@ function preview() {
     bottom = low;
     top = high + (tool === 'fell' ? 5 : tool === 'forage' ? 2 : 1);
   }
-  const boxLow = [rect.x0 - 0.03, bottom - 0.03, rect.z0 - 0.03];
-  const boxHigh = [rect.x1 + 1.03, top + 0.03, rect.z1 + 1.03];
+  const size = `${rect.x1 - rect.x0 + 1} × ${rect.z1 - rect.z0 + 1}`;
+  showPreview([rect.x0, bottom, rect.z0], [rect.x1 + 1, top, rect.z1 + 1], `${size} · lift your finger to ${TOOLINFO[tool].verb}`);
+}
+
+/** Draws the preview box from corner `low` to corner `high` (a hair larger, so it shows), and `text` on the card. */
+function showPreview(low, high, text) {
+  const MARGIN = 0.03;
+  const boxLow = low.map((value) => value - MARGIN);
+  const boxHigh = high.map((value) => value + MARGIN);
   boxLines(prevV, boxLow, boxHigh);
   boxFill(prevF, boxLow, boxHigh);
-  renderCard(`${rect.x1 - rect.x0 + 1} × ${rect.z1 - rect.z0 + 1} · lift your finger to ${TOOLINFO[tool].verb}`);
+  renderCard(text);
 }
 
 /** Clears every job: dig and build marks, felling and foraging marks, and move orders; stops everyone's work. */

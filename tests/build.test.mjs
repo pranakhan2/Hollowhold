@@ -225,3 +225,45 @@ test('someone idling on top of a wall comes down soon, so the wall can be finish
     assert.ok(everyoneFree(W, crew, crew.cits[0].c), `seed ${seed}: nobody is stuck on it`);
   }
 });
+
+test('a block can attach to the side of another, with nothing under it, but not by a corner alone', () => {
+  const W = flatWorld();
+  const N = W.N;
+  const at = (x, y, z) => x + N * (z + N * y);
+  // a pillar three high at (10, 11..13, 10)
+  for (const y of [11, 12, 13]) W.vox[at(10, y, 10)] = C.STONE;
+  assert.ok(C.buildable(W, 11, 13, 10), 'against the side of the pillar, high in the air');
+  assert.ok(C.buildable(W, 10, 13, 9), 'any of its four sides');
+  assert.ok(!C.buildable(W, 11, 13, 11), 'touching only by an edge');
+  assert.ok(!C.buildable(W, 10, 15, 10), 'above the pillar with a gap');
+  C.setDes(W, at(10, 13, 10), true);
+  assert.ok(!C.buildable(W, 11, 13, 10), 'a block about to be dug holds nothing up');
+  // and a ledge grows outward one block at a time
+  C.setDes(W, at(10, 13, 10), false);
+  assert.ok(C.place(W, 11, 13, 10, C.BRICK));
+  assert.ok(C.buildable(W, 12, 13, 10), 'attached to the block just built');
+});
+
+test('the crew builds a staircase of steps against a cliff, and people can then climb it', () => {
+  // a cliff four blocks high along z = wallZ, steps marked in front of it, each one higher, each against the cliff
+  const W = flatWorld(40);
+  const N = W.N;
+  C.label(W);
+  const crew = C.createCrew(W, { rand: C.mulberry(4) });
+  const [hx, , hz] = crew.cits[0].c;
+  const wallZ = hz + 5;
+  for (let x = 0; x < N; x++) for (let z = wallZ; z < N; z++) for (let y = 11; y <= 14; y++) W.vox[x + N * (z + N * y)] = C.STONE;
+  for (let x = 0; x < N; x++) for (let z = wallZ; z < N; z++) W.hm[x + N * z] = 14;
+  const plateau = [hx, 15, wallZ + 2];
+  const isPlateau = (x, y, z) => x === plateau[0] && y === plateau[1] && z === plateau[2];
+  assert.equal(C.search(W, crew.cits[0].c, isPlateau, plateau), null, 'the top is out of reach to begin with');
+  for (let step = 1; step <= 4; step++) C.markBuild(W, hx + step + N * (wallZ - 1 + N * (10 + step)), 'stone');
+  for (let k = 0; k < 5; k++) C.addItem(W, 'stone', hx - 3, 11, hz - 3);
+  let time = 0;
+  while (W.build.size && time < 300) {
+    time += 0.05;
+    crew.update(0.05, time * 1000);
+  }
+  assert.equal(W.build.size, 0, `all four steps built in ${time.toFixed(0)} s`);
+  assert.ok(C.search(W, crew.cits[0].c, isPlateau, plateau), 'the top of the cliff can be reached by the stairs');
+});

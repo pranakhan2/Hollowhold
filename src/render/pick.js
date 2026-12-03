@@ -116,7 +116,8 @@ function pick(screenX, screenY, things) {
 
 /**
  * The first visible block along the ray, if it is nearer than `limit`: walks the grid one cell boundary at a time
- * (a 3D DDA), starting where the ray enters the world box below the cut.
+ * (a 3D DDA), starting where the ray enters the world box below the cut. The hit's `face` is the outward normal of
+ * the face the ray came through, such as [0, 1, 0] for a top or [-1, 0, 0] for a side facing -x.
  */
 function firstBlock(eye, direction, limit) {
   const N = W.N;
@@ -132,6 +133,8 @@ function firstBlock(eye, direction, limit) {
   const nextBoundary = [0, 0, 0];
   const boundaryGap = [0, 0, 0];
   let travelled = 0;
+  // until the ray crosses a cell boundary it has come down through the top of the world box
+  let face = [0, 1, 0];
   for (let axis = 0; axis < 3; axis++) {
     cell[axis] = clamp(cell[axis], 0, worldHigh[axis] - 1);
     boundaryGap[axis] = step[axis] ? Math.abs(1 / direction[axis]) : Infinity;
@@ -141,10 +144,12 @@ function firstBlock(eye, direction, limit) {
     if (cell[0] < 0 || cell[1] < 0 || cell[2] < 0 || cell[0] >= N || cell[1] >= top || cell[2] >= N) break;
     if (enter + travelled > limit) break;
     const block = W.vox[cell[0] + N * (cell[2] + N * cell[1])];
-    if (block) return { type: 'block', x: cell[0], y: cell[1], z: cell[2], b: block };
+    if (block) return { type: 'block', x: cell[0], y: cell[1], z: cell[2], b: block, face };
     const axis = nextBoundary[0] < nextBoundary[1] ? (nextBoundary[0] < nextBoundary[2] ? 0 : 2) : nextBoundary[1] < nextBoundary[2] ? 1 : 2;
     travelled = nextBoundary[axis];
     cell[axis] += step[axis];
+    face = [0, 0, 0];
+    face[axis] = -step[axis];
     nextBoundary[axis] += boundaryGap[axis];
   }
   return null;

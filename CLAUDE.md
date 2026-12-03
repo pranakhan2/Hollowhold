@@ -116,8 +116,9 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
 - **Claims:** blocks (`W.claim`), build marks, trees and bushes (`.claim`), items (`.res`) and stockpile tiles (`res`
   count plus `rtype`) are reserved by whoever is heading there. Always release on abort.
 - **Building (`sim/build.js`):** `W.build` maps an air cell to `{ type, claim }` (stone builds `BRICK`, logs `WOOD`;
-  `builds` in `items.json`, `BUILDS` in code). Columns fill bottom-up (only on a solid block not marked for digging),
-  never into water, trees, bushes or stockpile tiles. `place()` keeps `W.hm` and `W.skyT` (`skyPlaced`) exact and
+  `builds` in `items.json`, `BUILDS` in code). A block needs support: a solid block below it or on one of its four
+  sides, not one marked for digging (so steps, ledges and bridges can be built out from a wall or cliff; blocks
+  don't fall). Never into water, trees, bushes or stockpile tiles. `place()` keeps `W.hm` and `W.skyT` (`skyPlaced`) exact and
   lifts loose items onto the new block. **Safety (`safeBuild`) differs from digging on purpose:** a block may cut a
   nearby cell off from the builder only if its pocket is small (400 cells) and holds no person, item, stockpile
   tile, bush or marked work, so wall tops get finished and rings close into sealed rooms, but nobody and nothing is
@@ -179,7 +180,9 @@ prepared meals) are placeholders.
   lowered. To cut a tunnel, lower the cut and dig at depth 1. **Flatten** clears everything above the level where the
   drag started. One tap marks a single block.
 - **Build** marks 1, 2 or 3 cells above the ground in each column of the area (Walls: only its edge columns), from
-  stone or wood; marks show as faint blue boxes. Cancel unmarks them, Stop all clears them. A height-3 wall needs
+  stone or wood; marks show as faint blue boxes. A single tap marks the cell in front of the tapped face (picking
+  reports `face`, the outward normal), so tapping the side of a wall or cliff builds against it: that is how stairs
+  are made by hand. Cancel unmarks them, Stop all clears them. A height-3 wall needs
   somewhere higher to stand: people reach one block up.
 - **Fell:** trees come down in one piece and leave logs. **Forage:** marked bushes stay marked, so the crew comes back
   to each bush when it ripens again (`REGROW` 90 s; picking takes 1.6 s and gives one basket of berries).
@@ -227,8 +230,8 @@ prepared meals) are placeholders.
 3. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
    inward, with the same safety check as digging). Headroom stays one block (decided 2026-12-03).
    - ~~First, simple building~~ (done 2026-12-03): the Build tool, stone bricks and wooden planks (see "Building"
-     under the rules). Next candidates: doors (a sealed room can't be entered yet), building over water (bridges),
-     and stairs.
+     under the rules). Blocks attach to the side of others (2026-12-03), so stairs, ledges and bridges are built
+     by hand. Next: doors (a sealed room can't be entered yet).
    - **Later, decorations and fittings:**
      - **Torches** to light dark areas: a placed item on a wall or floor. They need local light; the simplest fit is
        baking it into vertex colours like sky light (spread a few blocks, redone when a torch is placed or removed),

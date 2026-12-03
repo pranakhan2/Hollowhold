@@ -3,7 +3,8 @@
 //
 // W.build maps a marked cell (an air cell, x + N * (z + N * y)) to { type, claim }: the item type it is to be built
 // from (stone makes stone bricks, logs make wooden planks; see BUILDS in items.js) and the id of the person who
-// took the job, or null. Columns fill from the bottom up: a cell can only be built on a solid block.
+// took the job, or null. A block needs support: a solid block below it, or beside it on one of its four sides, so
+// walls rise from the ground and steps or ledges can be built out from a cliff or wall (blocks don't fall).
 import { BUILDS, placeAt } from './items.js';
 import { isBad, localCells, reachable } from './jobs.js';
 import { GIVE_UP, GRAB, REACH, search, swimmable, treeAt } from './path.js';
@@ -29,18 +30,33 @@ function unmarkBuild(W, cell) {
 }
 
 /**
- * Whether a block could go into cell (x, y, z) now: it is air (not water), on top of a solid block that isn't
- * about to be dug, and holds no tree, berry bush or stockpile tile. Loose items there are lifted onto the new block.
+ * Whether a block could go into cell (x, y, z) now: it is air (not water), it has support, and it holds no tree,
+ * berry bush or stockpile tile. Loose items there are lifted onto the new block.
  */
 function buildable(W, x, y, z) {
   const N = W.N;
   if (x < 0 || z < 0 || x >= N || z >= N || y < 1 || y >= H) return false;
   const cell = x + N * (z + N * y);
-  const floor = cell - N * N;
-  if (W.vox[cell] !== AIR || !OP[W.vox[floor]] || W.des[floor]) return false;
+  if (W.vox[cell] !== AIR || !supported(W, x, y, z)) return false;
   const tree = treeAt(W, x, z);
   if (tree && y >= tree.y) return false; // the trunk or inside the canopy
   return !W.bushAt.has(cell) && !W.slots.has(cell);
+}
+
+/** The cells whose block can hold up a new block: below it, and beside it on each side. */
+const SUPPORTS = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+
+/** Whether a block in cell (x, y, z) would rest on, or be attached to, a solid block that isn't about to be dug. */
+function supported(W, x, y, z) {
+  const N = W.N;
+  for (const [dx, dy, dz] of SUPPORTS) {
+    const supportX = x + dx;
+    const supportZ = z + dz;
+    if (supportX < 0 || supportZ < 0 || supportX >= N || supportZ >= N) continue;
+    const support = supportX + N * (supportZ + N * (y + dy));
+    if (OP[W.vox[support]] && !W.des[support]) return true;
+  }
+  return false;
 }
 
 /**
