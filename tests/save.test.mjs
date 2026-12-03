@@ -56,7 +56,8 @@ test('the loaded crew finishes the work and stocks the stockpile', () => {
   const { W, crew, home } = busyColony();
   const { W: W2, people } = S.restore(S.snapshot(W, crew.cits));
   const total = W2.desSet.size, crew2 = C.createCrew(W2, { rand: C.mulberry(9) }, people);
-  let t = 0; while ((W2.desSet.size || crew2.cits.some(c => c.carry)) && t < 900) { t += .05; crew2.update(.05, t * 1000); }
+  // run until nothing is marked, carried or lying loose (not just until the digging stops: the crew may be off foraging)
+  let t = 0; while ((W2.desSet.size || W2.itemAt.size || crew2.cits.some(c => c.carry)) && t < 900) { t += .05; crew2.update(.05, t * 1000); }
   assert.ok(W2.desSet.size <= Math.max(2, total * .05), `${W2.desSet.size} of ${total} marked blocks left`);
   assert.ok(crew2.cits.every(c => !c.carry), 'everything carried was put down');
   let stored = 0; for (const sl of W2.slots.values()) stored += sl.items.length;
