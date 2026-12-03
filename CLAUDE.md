@@ -25,7 +25,11 @@ when a trade-off exists.
 ## Code layout
 
 `index.html` holds only the markup and CSS. `src/main.js` checks for WebGL2 and then loads `src/start.js`.
-Modules use minified-style dense lines, as the prototype did; keep that style when editing them.
+**Code style (the owner's rule, 2026-12-03): formatted, human-readable, self-documenting code.** One statement per
+line, normal indentation, descriptive names for functions, variables and parameters, small functions, and comments
+that explain why rather than what. Most existing modules still use the dense, minified-style lines inherited from
+the prototype; don't add more code in that style. New code is written readably, and dense code is reformatted when
+it is reworked.
 
 - **Engine core, no DOM or WebGL** (the tests import these directly through `tests/core.mjs`):
   `util/math.js`, `world/noise.js`, `world/blocks.js` (ids, colours, dig times and drops), `world/gen.js`,
@@ -76,7 +80,8 @@ These came out of real bugs. The tests in `tests/jobs.test.mjs` guard most of th
 
 - **Movement:** a cell is standable when it is air (not water), the block below is solid, and no tree stands
   there. People step up or down at most one block; diagonals only on the level, without cutting corners.
-  Headroom is one block, so a one-level dig makes a walkable tunnel (the owner chose this, matching DF).
+  Headroom is one block, so a one-level dig makes a walkable tunnel (the owner chose this, matching DF, and
+  confirmed it on 2026-12-03 before building, after considering two).
 - **Swimming:** the top layer of water (air right above a water block, `swimmable`) can be crossed but not stood on
   (`walkable` = standable or swimmable). Swimming is slower (`swimSpeed`) and costs more in pathfinding (`swimCost`),
   so short bridges win. Nobody drowns. Nobody digs, fells, forages or picks things up from the water, and stockpiles
@@ -186,7 +191,7 @@ prepared meals) are placeholders.
    drive the game through `__lab` (give orders, check the crew does them).
 2. **Stockpile filters** by category (wood only, food only...), built on `isA`.
 3. **Building:** placed blocks stay blocks so they can be reshaped. Open questions: roofs (build from walls
-   inward, with the same safety check as digging) and whether rooms need two-block headroom.
+   inward, with the same safety check as digging). Headroom stays one block (decided 2026-12-03).
    - **First, simple building:** a Build tool that marks cells to fill with a block (walls, filling holes) using
      stone or logs from the stockpiles: someone fetches the material and places it. Placing must keep everything
      `dig()` keeps: `W.hm`, `W.skyT` (`world/light.js`), chunk remeshing, and a safety check like `safeDig` so
@@ -224,8 +229,6 @@ prepared meals) are placeholders.
 
 **Decisions still open**
 
-- Headroom: one block (current; one-level digs make tunnels) or two (no head clipping, but every tunnel and room
-  needs two levels). Decide when building starts, since it sets every ceiling height.
 - Roofs: build from the walls inward with the dig safety check (simple), or scaffolding (more work).
 
 **Parked ideas** (offered earlier, not asked for yet)
