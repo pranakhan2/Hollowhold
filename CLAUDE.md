@@ -109,6 +109,10 @@ prepared meals) are placeholders.
   (`noiseVolume` in `world/noise.js`, texture unit 1) sampled in world space, so it has no seams between blocks.
   All its texture reads happen before it branches on the material, because mip selection is undefined inside
   branches that differ between neighbouring pixels. The per-block colour jitter is kept small (±2.5%) for the same reason.
+- Water surface: ripples tilt the normal with two drifting noise layers (faded with distance), so the sheen and
+  sun highlight glint. Shore foam: water has no AO, so on water top faces the colour's alpha byte is a mask of which
+  sides and corners touch non-water at the same level (`shoreMask` in `world/mesh.js`); the shader draws a lapping
+  band at that distance.
 - Sky (`render/sky.js`): a full-screen pass drawn first, with a gradient, a sun disc and glow, and noise clouds. The `sky`
   object (from `config/view.json` `sky`) is the one source of sun direction and fog colour for everything drawn.
 - The normal attribute's 4th byte flags "leaf" geometry, which the shader cuts out with a 16 px texture using

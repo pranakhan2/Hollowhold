@@ -26,7 +26,7 @@ float disc=smoothstep(.99935,.9997,s);
 // no texture() inside a branch on h (see the terrain shader); below the horizon the clouds just fade to nothing
 {vec2 dr=vec2(1.,.4)*uT*uWind*.0025;vec2 uv=d.xz/max(h+.1,.05)*.3+dr;
   // random cloud shapes: fractal noise, slowly changing as it drifts; uCover sets how much of the sky they fill
-  float f=fbm(vec3(uv,uT*uWind*.0004)),thr=mix(.6,.4,uCover),cl=smoothstep(thr,thr+.08,f)*smoothstep(0.,.2,h);
+  float f=fbm(vec3(uv,uT*uWind*.0004)),thr=mix(.66,.38,uCover),cl=smoothstep(thr,thr+.1,f)*smoothstep(0.,.2,h);
   float lit=clamp(.55+(f-fbm(vec3(uv+uSun.xz*.035,uT*uWind*.0004)))*5.,0.,1.);
   vec3 cc=mix(vec3(.74,.77,.84),vec3(1.,.99,.96),lit)*mix(1.,.86,smoothstep(thr+.06,thr+.3,f))+uSunC*pow(s,8.)*.3;
   c=mix(c,cc,cl*.92);disc*=1.-cl;}

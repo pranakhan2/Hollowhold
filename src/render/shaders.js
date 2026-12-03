@@ -35,11 +35,28 @@ vec3 amb=mix(vec3(.36,.32,.28),vec3(.62,.70,.82),hemi);
 vec3 al=vC;if(uTer>.5)al=surface(floor(vLeaf*127.+.5),vW-n*.01,n,al);
 if(uTex>.5&&vLeaf>.5){vec3 bw=pow(abs(normalize(vNo)),vec3(4.));bw/=bw.x+bw.y+bw.z;vec3 q=vO*uTexK;
 vec4 tx=texture(uS,q.zy)*bw.x+texture(uS,q.xz)*bw.y+texture(uS,q.xy)*bw.z;if(tx.a<.5)discard;al*=tx.rgb/max(tx.a,.5);}
-vec3 c=al*(amb*.8+vec3(1.,.95,.84)*sun*.72)*(.42+.58*vAo);
-if(uWater>.5){vec3 v=normalize(uEye-vW);float fr=pow(1.-max(dot(v,n),0.),3.);c=mix(c,uFog,fr*.32);
-c+=vec3(1.,.97,.9)*pow(max(dot(reflect(-uSun,n),v),0.),48.)*.45;}
-c=mix(c,uFog,smoothstep(uFogN,uFogF,length(vW-uEye)));
+vec3 c;float alpha=uAlpha,dist=length(vW-uEye);
+if(uWater>.5){
+// ripples: two drifting noise layers tilt the normal, which breaks the sky sheen and sun highlight into moving glints;
+// faded with distance so far lakes don't shimmer. Only on the surface (normal up); sides stay flat.
+float up=step(.5,n.y),rk=up*(1.-smoothstep(25.,90.,dist));vec3 q=vec3(vW.x,vW.z,uT*.35);
+float r1=nz(q*vec3(4.3,4.3,1.)+vec3(uT*.12,uT*.05,0.)),r2=nz(q*vec3(6.1,6.1,1.3)+vec3(-uT*.07,uT*.11,9.));
+n=normalize(n+vec3(r1-r2,0.,r1+r2-nz(q*1.3+4.))*.9*rk);
+vec3 v=normalize(uEye-vW);float fr=pow(1.-max(dot(v,n),0.),3.);
+vec3 cw=al*(amb*.8+vec3(1.,.95,.84)*max(dot(n,uSun),0.)*.72)*(1.+(r1-r2)*.12*rk);cw=mix(cw,uFog,fr*.32);
+cw+=vec3(1.,.97,.9)*pow(max(dot(reflect(-uSun,n),v),0.),60.)*.55;
+// shore foam: distance from this spot to the nearest shore side or corner (bits from the mesher), a wobbling,
+// lapping edge, broken up by noise
+int mk=int(vAo*255.+.5);vec2 f=fract(vW.xz);float d=9.;
+if((mk&1)!=0)d=min(d,1.-f.x);if((mk&2)!=0)d=min(d,f.x);if((mk&4)!=0)d=min(d,1.-f.y);if((mk&8)!=0)d=min(d,f.y);
+if((mk&16)!=0)d=min(d,length(1.-f));if((mk&32)!=0)d=min(d,length(vec2(f.x,1.-f.y)));
+if((mk&64)!=0)d=min(d,length(vec2(1.-f.x,f.y)));if((mk&128)!=0)d=min(d,length(f));
+float br=nz(vec3(vW.x*3.1,vW.z*3.1,uT*.4)),w=.2+br*.25+.06*sin(uT*1.4+vW.x*.7+vW.z*.5);
+float foam=up*(1.-smoothstep(w-.1,w,d))*smoothstep(-.2,.05,nz(vec3(vW.xz*5.3,uT*.6)+7.));
+c=mix(cw,vec3(.93,.96,.97)*(amb*.55+sun*.5+.15),foam*.85);alpha=mix(uAlpha,.96,foam);}
+else c=al*(amb*.8+vec3(1.,.95,.84)*sun*.72)*(.42+.58*vAo);
+c=mix(c,uFog,smoothstep(uFogN,uFogF,dist));
 if(uGhost>.5){c=mix(c,vec3(.8,.88,.95),.12);float side=1.-.35*abs(normalize(vN).y);o=vec4(c,uAlpha*side*(1.-.4*smoothstep(2.,30.,vW.y-uCut)));return;}
-o=vec4(c,uAlpha);}`;
+o=vec4(c,alpha);}`;
 
 export{VS,FS};

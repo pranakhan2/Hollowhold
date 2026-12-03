@@ -1,5 +1,7 @@
 // Chunk meshing: visible faces only, per-vertex ambient occlusion, flat colours. The normal's 4th byte carries the
 // face's material (block id; grass and snow sides count as dirt and stone) for the shader's surface detail.
+// Water has no AO, so on a water surface the colour's alpha byte says which sides and corners touch the shore
+// (bits: +x -x +z -z, then corners +x+z -x+z +x-z -x-z) for the shader's foam.
 import{clamp,hash3}from'../util/math.js';
 import{AIR,BEDROCK,COL,DIRT,GRASS,H,OP,SIDE,SNOW,STONE,WATER}from'./blocks.js';
 const FACES=[];
@@ -14,8 +16,11 @@ function mesh(W,cut,x0,z0,x1,z1,ghost){
   const at=(x,y,z)=>(x<0||z<0||x>=N||z>=N||y>top)?AIR:y<0?BEDROCK:vox[x+N*(z+N*y)];
   const O=new Buf(),Wt=new Buf(),P=[0,0,0],Q=[0,0,0],T=[0,0,0],aos=[0,0,0,0];
   const occ=a=>OP[at(a[0],a[1],a[2])];
+  // a neighbour at the water's own level that isn't water is shore; the map edge isn't
+  const SH=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
+  function shoreMask(x,y,z){let m=0;for(let k=0;k<8;k++){const X=x+SH[k][0],Z=z+SH[k][1];if(X>=0&&Z>=0&&X<N&&Z<N&&vox[X+N*(Z+N*y)]!==WATER)m|=1<<k}return m}
   function emit(B,F,x,y,z,b,isW,low){
-    B.ensure();const{a,s,u,v,n,cs}=F,v0=B.nv,col=COL[b],sc=SIDE[b],mt=a===1&&s>0?b:b===GRASS?DIRT:b===SNOW?STONE:b;
+    B.ensure();const{a,s,u,v,n,cs}=F,shore=isW&&a===1&&s>0?shoreMask(x,y,z):-1,v0=B.nv,col=COL[b],sc=SIDE[b],mt=a===1&&s>0?b:b===GRASS?DIRT:b===SNOW?STONE:b;
     // a slight per-block tint; kept small so the shader's world-space detail runs across blocks without seams
     let j=1+((hash3(x,y,z,0)&255)/255-.5)*.05;if(shade&&a===1&&s>0&&y===hm[x+N*z])j*=shade[x+N*z];
     for(let k=0;k<4;k++){const cu=cs[k][0],cv=cs[k][1];
@@ -28,7 +33,7 @@ function mesh(W,cut,x0,z0,x1,z1,ghost){
       aos[k]=ao;
       const cc=(a===1?(s>0?col:sc):(P[1]>y?col:sc)),o=B.nv;
       B.p[o*3]=P[0];B.p[o*3+1]=isW&&low&&P[1]>y?y+.88:P[1];B.p[o*3+2]=P[2];
-      B.c[o*4]=clamp(cc[0]*j,0,255);B.c[o*4+1]=clamp(cc[1]*j,0,255);B.c[o*4+2]=clamp(cc[2]*j,0,255);B.c[o*4+3]=ao*85;
+      B.c[o*4]=clamp(cc[0]*j,0,255);B.c[o*4+1]=clamp(cc[1]*j,0,255);B.c[o*4+2]=clamp(cc[2]*j,0,255);B.c[o*4+3]=shore>=0?shore:ao*85;
       B.n[o*4]=n[0]*127;B.n[o*4+1]=n[1]*127;B.n[o*4+2]=n[2]*127;B.n[o*4+3]=mt;B.nv++}
     const I=B.i,q=B.ni;
     if(aos[0]+aos[2]<aos[1]+aos[3]){I[q]=v0+1;I[q+1]=v0+2;I[q+2]=v0+3;I[q+3]=v0+1;I[q+4]=v0+3;I[q+5]=v0}

@@ -62,3 +62,20 @@ test('the shader noise cube is centred and wraps without a seam', async () => {
   for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) { wrap += Math.abs(v[I(0, y, z)] - v[I(S - 1, y, z)]); inside += Math.abs(v[I(16, y, z)] - v[I(15, y, z)]); }
   assert.ok(wrap < inside * 1.3, `wrap step ${(wrap / S / S).toFixed(1)} vs inside ${(inside / S / S).toFixed(1)}`);
 });
+
+test('water surfaces mark which sides touch the shore, for the foam', () => {
+  // a 5x5 pond in flat ground: the middle tile has no shore, edge tiles have their outer side, corners their corner
+  const N = 16, vox = new Uint8Array(N * N * C.H), K = (x, y, z) => x + N * (z + N * y);
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) for (let y = 0; y <= 10; y++) vox[K(x, y, z)] = y ? C.STONE : C.BEDROCK;
+  for (let z = 5; z < 10; z++) for (let x = 5; x < 10; x++) vox[K(x, 10, z)] = C.WATER;
+  const W = { vox, N, hm: new Int16Array(N * N).fill(10), maxY: 14 };
+  const m = C.mesh(W, C.H - 1, 0, 0, N, N).Wt, mask = new Map();
+  for (let v = 0; v < m.nv; v += 4) if (m.n[v * 4 + 1] > 0) {
+    const xs = [0, 1, 2, 3].map(k => m.p[(v + k) * 3]), zs = [0, 1, 2, 3].map(k => m.p[(v + k) * 3 + 2]);
+    mask.set(`${Math.min(...xs)},${Math.min(...zs)}`, m.c[v * 4 + 3]);
+  }
+  assert.equal(mask.size, 25, 'one top face per water tile');
+  assert.equal(mask.get('7,7'), 0, 'the middle is open water');
+  assert.equal(mask.get('9,7'), 1 | 16 | 64, '+x side and its two corners touch land');
+  assert.equal(mask.get('5,5'), 2 | 8 | 32 | 64 | 128, 'the -x-z corner tile touches land on two sides');
+});
