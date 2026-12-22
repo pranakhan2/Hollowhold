@@ -9,6 +9,18 @@ Each file here is plain JSON (no comments allowed). Change a number, reload the 
   `mountains`, `forest` and `rivers` are 0 to 100. `waterLevel` is a block height from 20 to 42; the land's base
   height is 30, so values below 30 give mostly dry maps and 28 to 30 gives more lakes.
 - `sizes`: the choices in the World size menu. Bigger maps take longer to build, especially on a phone.
+- `terrain`: the shape of the land. Changing these changes every new world (saved worlds are unaffected).
+  - `hills`: the rolling of the lowlands. `height` in blocks, `frequency` (smaller is broader hills) and `octaves`
+    (1 to 4; more adds smaller bumps, and with them more single-block steps).
+  - `plains.reach`: rises and dips of less than about this many blocks around the base height are pressed flatter,
+    which spreads the middle of the map into open country. 0 switches it off.
+  - `plateaus`: gathers the land into flat levels. `step` is the height between levels in blocks, `rise` the share
+    of the way between two levels that the climb takes (smaller is wider flats and steeper banks, 1 is no flats),
+    `strength` from 0 (off) to 1. Mountains are left alone.
+  - `rivers`: `valleyWidth` and `channelWidth` are multiples of the river's own width: the valley is the broad
+    dip that brings the land down to a flood plain `plainHeight` blocks above the water (`valleyStrength` is how
+    firmly, 1 or more), and the channel is the narrow cut that holds the water, `depth` blocks deep in the middle.
+    A narrow valley with a high `plainHeight` gives rivers in canyons; a wide one gives low banks.
 
 ## blocks.json
 
@@ -67,6 +79,10 @@ To add a food, add a leaf in the right branch, for example in `vegetable`:
 
 - `ghostOpacity`: how visible the terrain above the cut level is, from 0 to 1.
 - `maxPixelRatio`: the most screen pixels drawn per CSS pixel. 2 is sharp; 1 is faster on a weak phone.
+- `smoothing.strength`: how much the corners of the terrain are eased toward their neighbours when it is drawn,
+  from 0 (square blocks) to 1 (a one-block step melts into an even ramp). Around 0.7 steps become slopes while
+  single blocks and holes can still be made out. It changes only the drawing: the blocks, where people can walk
+  and what digging gives are the same at any value. Water banks and built blocks always stay square.
 - `skyLight`: how much open sky darkens the terrain (baked into the blocks, like the corner shading). Each corner
   looks at the space in front of it; `openUpTo` is the share of that space that can be solid and still count as
   fully open (so ordinary hills stay lit), `enclosedFrom` the share at which it is fully enclosed and as dark as

@@ -78,9 +78,12 @@ tuning values there rather than as literals in code; keep structural constants (
   and `WOOD` (wooden planks) are only ever built, never generated; the shader draws them as brick courses and boards.
   `DOOR` and `WINDOW` are neither opaque nor solid: the mesher skips them and `render/fittings.js` draws them as
   models. A window can't be walked through or stood on.
-- Generation is deterministic per seed: domain-warped fbm continents, ridged mountains, river channels carved to
-  the water level, slope- and height-based surface blocks, caves, ore blobs. Defaults: mountains 20, water 25,
-  forest 40, rivers 70.
+- Generation is deterministic per seed: domain-warped fbm continents, broad two-octave hills, ridged mountains,
+  slope- and height-based surface blocks, caves, ore blobs. Defaults: mountains 20, water 25, forest 40, rivers 70.
+  The lowlands are shaped for building room (2026-12-22, tuned in `config/world.json` `terrain`): a plains curve
+  presses small relief flat, `terraced()` gathers heights into plateaus three blocks apart (not in mountains), and
+  each river gets a wide valley down to a flood plain two blocks above the water before its channel is cut, so
+  rivers no longer sit in canyons. Same seed, different world than before that date; saves are snapshots, so unaffected.
 - Trees, berry bushes, items and citizens are **entities, not voxels**. Trees are instanced low-poly models
   (`W.trees`, `W.tgrid` column index); bushes are single-cell textured cut-out cubes (`W.bushes`, `W.bushAt`).
 - `W.hm` is the column surface height and must be kept updated when blocks are dug.
@@ -146,6 +149,13 @@ prepared meals) are placeholders.
 ## Rendering notes
 
 - 16x16-column chunks, remeshed only when something in them changes (`markDirty`). Per-vertex AO, flat colours.
+- **Smoothed terrain (2026-12-22, `view.smoothing.strength`):** the mesher moves each corner toward its neighbours
+  on the surface, so one-block steps are drawn as slopes and diagonal banks lose their zigzag. The move and the
+  rounded normal depend only on which of the 8 blocks around the corner are solid (`CORNER_SHIFT`, `CORNER_NORMAL`
+  in `world/mesh.js`, 256 cases), so chunks meet without seams. Corners touching water or built blocks stay square.
+  Turf is carried over rounded brows and slopes (`turfed`), and moved corners keep a third of their AO. **Drawing
+  only:** the voxel grid, paths, picking, overlays and drops are unchanged, so a person or mark can sit up to
+  about a third of a block off the drawn ground at a step. About 15% more meshing time, no extra vertices.
 - Terrain surface detail: for terrain faces the normal's 4th byte is the material (block id; grass and snow sides
   are dirt and stone), and the shader's `surface()` shades each material from a tileable 32³ noise cube
   (`noiseVolume` in `world/noise.js`, texture unit 1) sampled in world space, so it has no seams between blocks.

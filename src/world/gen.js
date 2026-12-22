@@ -16,6 +16,9 @@ const TREE_KX = CFG.nature.trees.canopyScale;
 /** Tree kinds (pine, oak, birch): name, height h and canopy radius r, as drawn. */
 const TK = CFG.nature.trees.kinds.map((kind) => ({ name: kind.name, h: kind.height * TREE_KY, r: kind.radius * TREE_KX }));
 
+// Terrain shape (config/world.json "terrain"): hills, plateaus and river valleys.
+const { hills: HILLS, plains: PLAINS, plateaus: PLATEAUS, rivers: RIVERS } = CFG.world.terrain;
+
 // The 4-neighbourhood, used for slopes.
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
@@ -52,6 +55,19 @@ function generate(seedText, N, settings) {
   return { vox, hm: heights, N, sea: settings.sea, trees, tgrid: treeGrid, bushes, logs: [], maxY: Math.min(highest + 1, H - 1), seed };
 }
 
+/**
+ * Pulls a height toward the nearest plateau level: wide flat treads, with the rise between two levels squeezed into
+ * a share of the way (`rise`). strength 0 leaves the height alone, 1 terraces it fully.
+ */
+function terraced(height, strength) {
+  if (strength <= 0) return height;
+  const level = height / PLATEAUS.step;
+  const base = Math.floor(level);
+  const start = 0.5 - PLATEAUS.rise / 2;
+  const flattened = (base + smooth(start, start + PLATEAUS.rise, level - base)) * PLATEAUS.step;
+  return height + (flattened - height) * strength * PLATEAUS.strength;
+}
+
 /** Computes each column's surface height and moisture (which decides forests). */
 function shapeTerrain(N, settings, noise, heights, moisture) {
   const sea = settings.sea;
@@ -62,7 +78,12 @@ function shapeTerrain(N, settings, noise, heights, moisture) {
       const warpedZ = z + fbm(noise.warp, x * 0.012, 9.5, z * 0.012, 2) * 22;
 
       const continent = clamp(fbm(noise.continents, warpedX * 0.006, 0.5, warpedZ * 0.006, 4) * 2.4, -1, 1);
-      let height = BASE + 2 + continent * 12 + fbm(noise.hills, x * 0.035, 1.5, z * 0.035, 4) * 9;
+      // broad, gentle hills: few octaves and a long wavelength, so the land rolls instead of crinkling
+      const hills = fbm(noise.hills, x * HILLS.frequency, 1.5, z * HILLS.frequency, HILLS.octaves) * HILLS.height;
+      // plains: small rises and dips around the base level are pressed flat, so the middle heights spread into
+      // open country and the land only climbs or falls away properly further out
+      const relief = continent * 12 + hills;
+      let height = BASE + 2 + relief * smooth(0, PLAINS.reach, Math.abs(relief));
 
       // ridged mountains where the mountain mask is up
       const mountainMask = smooth(-0.04, 0.22, fbm(noise.mountains, warpedX * 0.01, 2.5, warpedZ * 0.01, 3)) * settings.mtn;
@@ -82,17 +103,27 @@ function shapeTerrain(N, settings, noise, heights, moisture) {
         height += mountainMask * (10 + (ridges / totalAmplitude) * 52);
       }
 
-      // rivers: where the river noise crosses zero, carve a channel down to just below the water level (less so
-      // through mountains)
+      // plateaus: gather the lowlands into wide flat levels with short rises between them; mountains keep their shape
+      height = terraced(height, 1 - Math.min(1, mountainMask * 2.5));
+
+      // rivers: where the river noise crosses zero. A wide valley first eases the land down to a flood plain just
+      // above the water, then a narrow channel is cut to just below the water level, so a river runs between low
+      // banks rather than at the bottom of a canyon (both less so through mountains).
       if (settings.rivers > 0) {
         const riverDistance = Math.abs(fbm(noise.rivers, warpedX * 0.0075, 4.5, warpedZ * 0.0075, 3));
         const width = 0.016 * settings.rivers;
-        if (riverDistance < width * 3) {
-          const t = 1 - riverDistance / (width * 3);
-          const bank = t * t * (3 - 2 * t);
-          const bedHeight = sea - 1 - 2 * Math.max(0, 1 - riverDistance / width);
-          const strength = bank * (1 - 0.8 * Math.min(1, mountainMask * 1.4));
-          if (height > bedHeight) height += (bedHeight - height) * strength;
+        const throughMountains = 1 - 0.8 * Math.min(1, mountainMask * 1.4);
+        const valleyWidth = width * RIVERS.valleyWidth;
+        const plain = sea + RIVERS.plainHeight;
+        if (riverDistance < valleyWidth && height > plain) {
+          const valley = smooth(0, 1, 1 - riverDistance / valleyWidth);
+          height += (plain - height) * Math.min(1, valley * RIVERS.valleyStrength) * throughMountains;
+        }
+        const channelWidth = width * RIVERS.channelWidth;
+        if (riverDistance < channelWidth) {
+          const bank = smooth(0, 1, 1 - riverDistance / channelWidth);
+          const bedHeight = sea - 1 - RIVERS.depth * Math.max(0, 1 - riverDistance / width);
+          if (height > bedHeight) height += (bedHeight - height) * bank * throughMountains;
         }
       }
 

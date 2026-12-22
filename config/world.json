@@ -1,4 +1,10 @@
 {
   "defaults": { "size": 192, "mountains": 20, "waterLevel": 25, "forest": 40, "rivers": 70 },
-  "sizes": [64, 96, 128, 192]
+  "sizes": [64, 96, 128, 192],
+  "terrain": {
+    "hills": { "height": 5, "frequency": 0.018, "octaves": 2 },
+    "plains": { "reach": 14 },
+    "plateaus": { "step": 3, "rise": 0.5, "strength": 0.9 },
+    "rivers": { "valleyWidth": 16, "valleyStrength": 1.3, "plainHeight": 2, "channelWidth": 3, "depth": 2 }
+  }
 }

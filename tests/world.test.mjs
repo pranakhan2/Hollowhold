@@ -47,6 +47,42 @@ test('default settings give land, trees and berry bushes', () => {
   }
 });
 
+test('default settings give open country: mostly level ground, few cliffs, and low river banks', () => {
+  for (const seed of ['abc', 'lake7', '123']) {
+    const W = C.generate(seed, 192, DEFAULTS);
+    const { N, hm, sea } = W;
+    let level = 0;
+    let cliffs = 0;
+    let pairs = 0;
+    let bankRise = 0;
+    let waterColumns = 0;
+    for (let z = 4; z < N - 4; z++) {
+      for (let x = 4; x < N - 4; x++) {
+        const height = hm[x + N * z];
+        if (height < sea) {
+          // how far the land within four columns of this water stands above it
+          let highest = 0;
+          for (let dz = -4; dz <= 4; dz++) {
+            for (let dx = -4; dx <= 4; dx++) highest = Math.max(highest, hm[x + dx + N * (z + dz)] - sea);
+          }
+          bankRise += highest;
+          waterColumns++;
+          continue;
+        }
+        for (const neighbour of [hm[x + 1 + N * z], hm[x + N * (z + 1)]]) {
+          const step = Math.abs(neighbour - height);
+          pairs++;
+          if (step === 0) level++;
+          else if (step > 1) cliffs++;
+        }
+      }
+    }
+    assert.ok(level / pairs > 0.7, `${seed}: ${Math.round((100 * level) / pairs)}% of neighbouring columns are level`);
+    assert.ok(cliffs / pairs < 0.03, `${seed}: cliffs are rare (${((100 * cliffs) / pairs).toFixed(1)}%)`);
+    assert.ok(waterColumns > 0 && bankRise / waterColumns < 3.5, `${seed}: banks average ${(bankRise / waterColumns).toFixed(1)} blocks above the water`);
+  }
+});
+
 test('meshing a chunk produces sane triangles', () => {
   const { W } = makeWorld(C, 'abc');
   const meshed = C.mesh(W, C.H - 1, 0, 0, 16, 16);
@@ -73,13 +109,61 @@ test('every terrain face carries its material for the shader; grass and snow sid
   const seen = new Set();
   for (let vertex = 0; vertex < buffer.nv; vertex += 4) {
     const material = buffer.n[vertex * 4 + 3];
-    const facesUp = buffer.n[vertex * 4 + 1] > 0;
+    // smoothing rounds turf over the brow of a slope, so "up" means any corner of the face leaning upward
+    const facesUp = [0, 1, 2, 3].some((k) => buffer.n[(vertex + k) * 4 + 1] > 0);
     for (let k = 1; k < 4; k++) assert.equal(buffer.n[(vertex + k) * 4 + 3], material, 'one material per face');
     assert.ok(C.OP[material], `material ${material} is a solid block`);
-    if (!facesUp) assert.ok(material !== C.GRASS && material !== C.SNOW, 'grass and snow only on top faces');
+    if (!facesUp) assert.ok(material !== C.GRASS && material !== C.SNOW, 'grass and snow only on faces that lean upward');
     seen.add(material);
   }
   assert.ok(seen.has(C.GRASS) && seen.has(C.DIRT), 'a surface chunk shows grass tops and dirt sides');
+});
+
+/** Whether every position in a mesh buffer between two vertices is a whole number (nothing smoothed). */
+function isSquare(buffer, firstVertex = 0, lastVertex = buffer.nv) {
+  for (let i = firstVertex * 3; i < lastVertex * 3; i++) if (!Number.isInteger(buffer.p[i])) return false;
+  return true;
+}
+
+test('smoothing: flat ground stays put, a step becomes a slope, and only the drawing changes', () => {
+  const N = 16;
+  const flat = flatStoneWorld(N);
+  assert.ok(isSquare(C.mesh(flat, C.H - 1, 4, 4, 12, 12).O), 'flat ground has nothing to smooth');
+
+  // raise half the world by one block: a straight step along x = 8
+  const stepped = flatStoneWorld(N);
+  for (let z = 0; z < N; z++) for (let x = 8; x < N; x++) stepped.vox[x + N * (z + N * 11)] = C.STONE;
+  const before = stepped.vox.slice();
+  const buffer = C.mesh(stepped, C.H - 1, 4, 4, 12, 12).O;
+  assert.deepEqual(stepped.vox, before, 'meshing never changes the blocks');
+  let moved = 0;
+  for (let vertex = 0; vertex < buffer.nv; vertex++) {
+    const x = buffer.p[vertex * 3];
+    const y = buffer.p[vertex * 3 + 1];
+    if (Number.isInteger(x) && Number.isInteger(y)) continue;
+    moved++;
+    // the brow of the step (y near 12) is pulled back into the high side and down; its foot is pushed out and up
+    assert.ok(Math.abs(x - 8) < 0.5 && Math.abs(y - Math.round(y)) < 0.5, 'corners stay within their own block');
+    assert.ok(y > 11.5 ? x > 8 && y < 12 : x < 8 && y > 11, `the step leans back as a slope (${x}, ${y})`);
+    assert.ok(buffer.n[vertex * 4 + 1] > 0, 'slope corners are shaded as leaning upward');
+  }
+  assert.ok(moved > 0, 'the corners along the step moved');
+});
+
+test('smoothing leaves water banks and built blocks square', () => {
+  const N = 16;
+  for (const block of [C.WATER, C.BRICK, C.WOOD]) {
+    const W = flatStoneWorld(N);
+    // one block standing on the flat (or, for water, a one-block pond set into it)
+    const y = block === C.WATER ? 10 : 11;
+    W.vox[8 + N * (8 + N * y)] = block;
+    const meshed = C.mesh(W, C.H - 1, 4, 4, 12, 12);
+    assert.ok(isSquare(meshed.O), `${C.NAMES[block]}: the ground and block around it keep their corners`);
+  }
+  // the same block in plain stone does get rounded
+  const W = flatStoneWorld(N);
+  W.vox[8 + N * (8 + N * 11)] = C.STONE;
+  assert.ok(!isSquare(C.mesh(W, C.H - 1, 4, 4, 12, 12).O), 'a lone stone block is rounded');
 });
 
 test('the shader noise cube is centred and wraps without a seam', async () => {

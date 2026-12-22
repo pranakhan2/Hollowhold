@@ -8,6 +8,20 @@ import { loadCore, makeWorld } from './core.mjs';
 const C = loadCore();
 const MODEL_COUNT = 10; // instanced models built in src/render/gl.js: 4 tree/log, 4 rock/ore, bricks, basket
 
+test('world and view: terrain shape and smoothing settings are in range', () => {
+  const { hills, plains, plateaus, rivers } = CFG.world.terrain;
+  assert.ok(hills.height >= 0 && hills.frequency > 0, 'hills');
+  assert.ok(Number.isInteger(hills.octaves) && hills.octaves >= 1 && hills.octaves <= 4, 'hills.octaves is 1 to 4');
+  assert.ok(plains.reach >= 0, 'plains.reach');
+  assert.ok(plateaus.step >= 1, 'plateaus.step');
+  assert.ok(plateaus.rise > 0 && plateaus.rise <= 1, 'plateaus.rise is above 0, up to 1');
+  assert.ok(plateaus.strength >= 0 && plateaus.strength <= 1, 'plateaus.strength is 0 to 1');
+  assert.ok(rivers.valleyWidth >= rivers.channelWidth && rivers.channelWidth >= 1, 'the valley is wider than the channel');
+  assert.ok(rivers.valleyStrength > 0 && rivers.plainHeight >= 0 && rivers.depth >= 0, 'rivers');
+  const { strength } = CFG.view.smoothing;
+  assert.ok(strength >= 0 && strength <= 1, 'smoothing.strength is 0 to 1');
+});
+
 test('blocks: drops name real items, chances and dig times are sane', () => {
   for (const [name, block] of Object.entries(CFG.blocks)) {
     assert.ok(name in C.BLOCK_ID, `${name} is a block`);

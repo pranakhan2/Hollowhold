@@ -188,7 +188,7 @@ function crewSim(seed, mode, width, length, depth) {
 const CREW_SCENARIOS = [
   // seed, mode, width, length, depth, share that must get dug
   ['abc', 'flatten', 12, 10, 0, 0.97],
-  ['123', 'flatten', 16, 12, 0, 0.97],
+  ['peak', 'flatten', 16, 12, 0, 0.97],
   ['abc', 'dig', 8, 6, 5, 0.95],
   ['q9', 'dig', 10, 10, 4, 0.95],
 ];
