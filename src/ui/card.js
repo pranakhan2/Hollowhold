@@ -2,8 +2,7 @@
 // tree or block), with buttons for what can be done with it.
 import { done } from '../game/crew.js';
 import { K, W, cits, follow, sel, set, tool } from '../game/state.js';
-import { lineV } from '../render/gl.js';
-import { boxLines, rebuildMarks } from '../render/overlays.js';
+import { boxLines, lineV, rebuildMarks } from '../render/overlays.js';
 import { treeBox } from '../render/pick.js';
 import { CAP, ITEMS, slotType } from '../sim/items.js';
 import { isBad, setDes } from '../sim/jobs.js';
@@ -103,7 +102,7 @@ function renderCard(extraHint) {
 function showPerson(person, { title, detail, addAction }) {
   title.textContent = person.name;
   detail.textContent = activity(person) + (person.carry ? ` · carrying ${itemName(person.carry.type)}` : '');
-  lineV.n = 0; // no selection box: the follow ring marks people
+  lineV.clear(); // no selection box: the follow ring marks people
   addAction(follow === person ? 'Stop following' : 'Follow', () => {
     setFollow(follow === person ? null : person);
     renderCard();

@@ -10,8 +10,8 @@ when a trade-off exists.
 
 ## Running it
 
-- `npm run serve` (`scripts/serve.mjs`), then open http://localhost:8000. No build step, no dependencies. WebGL2 is
-  required. The server sends `Cache-Control: no-cache` so the browser never mixes old and new files after an edit
+- `npm run serve` (`scripts/serve.mjs`), then open http://localhost:8000. No build step and nothing to install:
+  the one library, three.js, is checked in under `vendor/`. WebGL2 is required. The server sends `Cache-Control: no-cache` so the browser never mixes old and new files after an edit
   (Python's `http.server`, used before, didn't, and new shader code ran with stale settings).
   Opening `index.html` from disk (`file://`) no longer works: browsers won't load ES modules from it.
 - `npm test` runs the Node test suite (about 40 s, Node 22 or later). It must pass before every commit.
@@ -23,7 +23,7 @@ when a trade-off exists.
 - It installs as an app (PWA): `manifest.webmanifest`, `icons/`, and `sw.js`. The service worker fetches from the
   network first (always revalidating, `cache: 'no-cache'`) and only falls back to its cache offline, so new versions
   need no cache bump. A new top-level
-  file the game loads must be added to the `cp` in `.github/workflows/ci.yml` (`tests/pwa.test.mjs` checks this).
+  file or folder the game loads (as `vendor` was) must be added to the `cp` in `.github/workflows/ci.yml` (`tests/pwa.test.mjs` checks this).
 
 ## Code layout
 
@@ -32,7 +32,7 @@ when a trade-off exists.
 line, normal indentation, descriptive names for functions, variables and parameters, small functions, and comments
 that explain why rather than what. The whole code base (src, tests, scripts, the CSS) was reformatted this way on
 2026-12-03, behaviour-neutral; keep it that way. Exported names were kept, so a few short shared names remain from
-the prototype (`W`, `K`, `OP`, `D8`, `TK`, the mesh buffer's `p c n i nv ni`, uniform names like `uM`); renaming
+the prototype (`W`, `K`, `OP`, `D8`, `TK`, the mesh buffer's `p c n i nv ni`, uniform names like `uTer`); renaming
 them is a possible later pass.
 
 - **Engine core, no DOM or WebGL** (the tests import these directly through `tests/core.mjs`):
@@ -44,8 +44,8 @@ them is a possible later pass.
   `sim/save.js` (snapshot and restore), `models.js` (low-poly builders).
 - **Game shell:** `game/state.js` (shared state), `game/crew.js` (wraps `sim/crew.js` with 3D models, redraws and
   the status pill),
-  `game/world.js` (`build`, cut level), `render/` (WebGL setup, shaders, camera, chunks, overlays, picking,
-  doors and windows (`fittings.js`), the frame loop) and `ui/` (status pill, card, sheets, tools, input, control wiring).
+  `game/world.js` (`build`, cut level), `render/` (the three.js scene, shaders, camera, chunks, overlays, people,
+  picking, doors and windows (`fittings.js`), the frame loop; see "Rendering notes") and `ui/` (status pill, card, sheets, tools, input, control wiring).
 - **Shared state:** `W`, `cut`, `sel`, `follow`, `cits`, `tool`, `drag`, `speed`, `depth`, `msg` live in
   `game/state.js`. Other modules import and read them directly (ES live bindings), but must change them
   through `set.<name>(value)`, because imported bindings are read-only. Module-private state (camera, chunks,
@@ -148,6 +148,29 @@ prepared meals) are placeholders.
 
 ## Rendering notes
 
+- **three.js (since 2026-12-22)** draws everything: r185, vendored in `vendor/three/` (see `vendor/README.md`) and
+  imported only through `render/three.js`. `render/scene.js` holds the renderer, the camera, the `world` group, the
+  draw order (`ORDER`, used as `renderOrder`), the materials and the mesh classes (`ChunkMesh`, `InstancedModel`,
+  `RebuiltMesh`); `overlays.js` the marks, shadows and selection boxes (three's basic materials); `people.js` each
+  person as a tree of hinged parts; `sky.js` a full-screen triangle; `frame.js` updates them and calls
+  `renderer.render`. three.js owns GL state, buffers, sorting and frustum culling of chunks.
+  - **The look is still our own shader** (`render/shaders.js`), wrapped as a `RawShaderMaterial` by
+    `worldMaterial()`. So three.js lights, shadows and fog do **not** affect the world by themselves: light is
+    `sky.sun` plus baked AO and sky light, as before. Using three's lights or shadow maps (torches, day and night)
+    means feeding them into this shader, or moving terrain to a built-in material and re-creating the surface
+    detail on it.
+  - Uniforms shared by every world material (`shared` in `scene.js`: time, eye, sun, fog, cut, the noise cube) are
+    the same `{ value }` objects, set once per frame. Per-material switches (`uTer`, `uWater`, `uTex`, `uGhost`...)
+    are fixed when the material is made.
+  - Vertex data keeps its packed layout as custom attributes: `position`, `aC` (colour, alpha is AO), `aN` (normal,
+    4th byte is a flag or material), and for instanced models `aI` and `aJ` (8 floats per copy).
+  - See-through things blend their alpha too (`SEE_THROUGH`), so the page's sky-coloured background shows faintly
+    through water and overlays. That was an accident of the old renderer that the look was tuned with; it is kept.
+  - A chunk's arrays are dropped once uploaded (`freeAfterUpload`), and a remesh replaces the geometry and disposes
+    the old one. `__lab.renderInfo` gives draw calls, triangles and live geometries, to check for leaks.
+  - The port was checked against the old renderer scene by scene (same seed, marks, follow, cut, water, drag):
+    six of ten scenes differed in under 1% of pixels and the rest in up to 6%, where the camera was still easing
+    or people were mid-step; side by side they look the same.
 - 16x16-column chunks, remeshed only when something in them changes (`markDirty`). Per-vertex AO, flat colours.
 - **Smoothed terrain (2026-12-22, `view.smoothing.strength`):** the mesher moves each corner toward its neighbours
   on the surface, so one-block steps are drawn as slopes and diagonal banks lose their zigzag. The move and the
@@ -158,7 +181,7 @@ prepared meals) are placeholders.
   about a third of a block off the drawn ground at a step. About 15% more meshing time, no extra vertices.
 - Terrain surface detail: for terrain faces the normal's 4th byte is the material (block id; grass and snow sides
   are dirt and stone), and the shader's `surface()` shades each material from a tileable 32³ noise cube
-  (`noiseVolume` in `world/noise.js`, texture unit 1) sampled in world space, so it has no seams between blocks.
+  (`noiseVolume` in `world/noise.js`, a `Data3DTexture`) sampled in world space, so it has no seams between blocks.
   All its texture reads happen before it branches on the material, because mip selection is undefined inside
   branches that differ between neighbouring pixels. The per-block colour jitter is kept small (±2.5%) for the same reason.
 - Water surface: ripples tilt the normal with two drifting noise layers (faded with distance), so the sheen and
@@ -238,7 +261,8 @@ prepared meals) are placeholders.
 ## Conventions
 
 - Never read `index.html` whole. Search it, or read only the lines you need.
-- Plain modern JavaScript, no frameworks, no runtime dependencies, no bundler unless there is a clear reason.
+- Plain modern JavaScript, no bundler and nothing to install. three.js is the one library (the owner's decision,
+  2026-12-22), vendored so the game still runs from a plain file server; no other dependency without a clear reason.
 - Keep engine logic free of DOM and WebGL so it stays testable in Node. Add a test for every bug fixed.
 - UI text is short, sentence case, and works on a phone. Touch: one finger orbits or draws a region, two fingers
   pan, pinch and twist.
@@ -257,7 +281,8 @@ prepared meals) are placeholders.
      by hand. ~~Doors and windows with shutters~~ (done 2026-12-03, decorations that cost nothing for now).
    - **Later, decorations and fittings:**
      - **Torches** to light dark areas: a placed item on a wall or floor. They need local light; the simplest fit is
-       baking it into vertex colours like sky light (spread a few blocks, redone when a torch is placed or removed),
+       still baking it into vertex colours like sky light (three.js point lights would need shader work, see
+       "Rendering notes") (spread a few blocks, redone when a torch is placed or removed),
        plus a warm flicker in the shader. They matter most once day and night (5) makes nights dark.
      - **Flooring:** planks or paving laid on the top face of a floor block, changing how it looks (and perhaps
        walking speed) without changing the block grid.

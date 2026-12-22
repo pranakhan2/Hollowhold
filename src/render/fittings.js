@@ -78,7 +78,7 @@ function doorUser(people, x, y, z, along, normal) {
 
 /**
  * Adds a door, or a window frame and its shutters, for every fitting at a shown level to `instances` (8 floats per
- * copy, see gl.js), swinging each part `seconds` further toward where it should be.
+ * copy, see scene.js), swinging each part `seconds` further toward where it should be.
  */
 function collectFittings(W, instances, people, isShown, seconds) {
   const N = W.N;

@@ -1,8 +1,7 @@
 // Job and zone tools: drag across the world to define a region, and the tool's job is applied to it on release.
 import { CREW, JOBS, abort } from '../game/crew.js';
 import { K, W, buildHeight, buildShape, buildType, cits, cut, depth, drag, set, tool } from '../game/state.js';
-import { prevF, prevV } from '../render/gl.js';
-import { boxFill, boxLines, rebuildMarks, rebuildSlots } from '../render/overlays.js';
+import { boxFill, boxLines, prevF, prevV, rebuildMarks, rebuildSlots } from '../render/overlays.js';
 import { DECORATIONS, blockFor, markBuild, unmarkBuild } from '../sim/build.js';
 import { ITEMS, accepts, newSlot, placeAt } from '../sim/items.js';
 import { setDes } from '../sim/jobs.js';
@@ -59,7 +58,8 @@ const markHeight = () => (DECORATIONS[buildType] ? 1 : buildHeight);
 function setTool(name) {
   set.tool(name);
   set.drag(null);
-  prevV.n = prevF.n = 0;
+  prevV.clear();
+  prevF.clear();
   document.querySelectorAll('[data-tool]').forEach((button) => button.classList.toggle('on', button.dataset.tool === name));
   if (name !== 'inspect') {
     set.sel(null);

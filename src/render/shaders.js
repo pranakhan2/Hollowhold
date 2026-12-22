@@ -1,16 +1,22 @@
-// The one shader program: terrain, models, leaves, water, ghost terrain and flat overlays. Uniforms switch between
-// them (uTer terrain, uWater water, uTex leaf texture, uFlat flat colour, uGhost the ghost above the cut level).
+// The world shader, used by every three.js material that draws lit things: terrain, models, leaves, water and the
+// ghost of the terrain above the cut. Uniforms switch between them (uTer terrain, uWater water, uTex leaf texture,
+// uGhost the ghost). Flat overlays use three's own basic materials instead (render/overlays.js).
 //
-// Attributes (see gl.js): aP position, aC colour (alpha is AO), aN normal (the 4th byte is the leaf flag, terrain
-// material or water openness), and for instanced models aI (x, y, z, scale) and aJ (turn, tilt, fall direction, tint).
+// These are sources for THREE.RawShaderMaterial with glslVersion GLSL3: three.js adds the #version line and the
+// defines (INSTANCED, see render/scene.js), and fills in modelMatrix, viewMatrix and projectionMatrix itself.
+//
+// Attributes: position, aC colour (alpha is AO), aN normal (the 4th byte is the leaf flag, terrain material or
+// water openness), and for instanced models aI (x, y, z, scale) and aJ (turn, tilt, fall direction, tint).
 
-const VS = `#version 300 es
-layout(location = 0) in vec3 aP;
-layout(location = 1) in vec4 aC;
-layout(location = 2) in vec4 aN;
-layout(location = 3) in vec4 aI;
-layout(location = 4) in vec4 aJ;
-uniform mat4 uM, uModel;
+const VS = `precision highp float;
+in vec3 position;
+in vec4 aC;
+in vec4 aN;
+#ifdef INSTANCED
+in vec4 aI;
+in vec4 aJ;
+#endif
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
 uniform float uT, uWater;
 out vec3 vC, vN, vW, vO, vNo;
 out float vAo, vLeaf;
@@ -25,25 +31,33 @@ mat3 rotateX(float angle) {
 }
 
 void main() {
+#ifdef INSTANCED
   // turn the model, then tilt it about the axis of its fall direction (a falling tree)
   mat3 rotation = rotateY(aJ.z) * rotateX(aJ.y) * rotateY(-aJ.z) * rotateY(aJ.x);
-  vec4 world = uModel * vec4(rotation * (aP * aI.w) + aI.xyz, 1.);
+  vec3 placed = rotation * (position * aI.w) + aI.xyz;
+  vec3 normal = rotation * aN.xyz;
+  float tint = aJ.w;
+#else
+  vec3 placed = position;
+  vec3 normal = aN.xyz;
+  float tint = 1.;
+#endif
+  vec4 world = modelMatrix * vec4(placed, 1.);
   // water surfaces (the upper half of a water block) bob gently
   if (uWater > .5 && fract(world.y) > .5) {
     world.y += .05 * sin(uT * 1.6 + world.x * .9 + world.z * .7) + .03 * sin(uT * 2.3 - world.z * 1.3);
   }
   vW = world.xyz;
-  vC = aC.rgb * aJ.w;
+  vC = aC.rgb * tint;
   vAo = aC.a;
-  vN = mat3(uModel) * (rotation * aN.xyz);
-  vO = aP;
+  vN = mat3(modelMatrix) * normal;
+  vO = position;
   vNo = aN.xyz;
   vLeaf = aN.w;
-  gl_Position = uM * world;
+  gl_Position = projectionMatrix * viewMatrix * world;
 }`;
 
-const FS = `#version 300 es
-precision highp float;
+const FS = `precision highp float;
 precision highp sampler3D;
 in vec3 vC, vN, vW, vO, vNo;
 in float vAo, vLeaf;
@@ -125,18 +139,13 @@ vec3 surface(float material, vec3 p, vec3 normal, vec3 albedo) {
   return albedo * clamp(shade, .55, 1.4);
 }
 
-uniform vec3 uEye, uSun, uFog, uFlatC, uChar[4];
+uniform vec3 uEye, uSun, uFog, uChar[4];
 uniform int uNC;
-uniform float uAlpha, uFlat, uWater, uFogN, uFogF, uFade, uTex, uTexK, uGhost, uCut;
+uniform float uAlpha, uWater, uFogN, uFogF, uFade, uTex, uTexK, uGhost, uCut;
 uniform sampler2D uS;
 out vec4 outColour;
 
 void main() {
-  if (uFlat > .5) {
-    outColour = vec4(uFlatC, uAlpha);
-    return;
-  }
-
   // Foliage between the camera and a visible person (uChar, up to uNC of them) is thinned out with a dither, so
   // people in a forest stay visible. uFade is the radius of the cleared tube.
   if (uFade > 0.) {

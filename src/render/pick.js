@@ -6,7 +6,7 @@ import { clamp, cross, nrm } from '../util/math.js';
 import { H } from '../world/blocks.js';
 import { TK } from '../world/gen.js';
 import { FOV, cam, eyeOf } from './camera.js';
-import { cv } from './gl.js';
+import { cv } from './scene.js';
 
 // People are small and move, so a tap near one counts as a hit on them even when something is a little in front.
 const PERSON_PRIORITY = 1.5;

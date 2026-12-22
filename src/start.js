@@ -6,6 +6,7 @@ import { K, W, cits, set } from './game/state.js';
 import { build } from './game/world.js';
 import { cam, camD, camHit } from './render/camera.js';
 import { frame } from './render/frame.js';
+import { renderer } from './render/scene.js';
 import { addItem } from './sim/items.js';
 import { renderCard } from './ui/card.js';
 import { initControls, randSeed } from './ui/controls.js';
@@ -40,6 +41,10 @@ window.__lab = {
     return cits;
   },
   cam,
+  // three.js's own counts: draw calls and triangles last frame, geometries and textures alive
+  get renderInfo() {
+    return renderer.info;
+  },
   setFollow,
   setTool,
   applyRegion,

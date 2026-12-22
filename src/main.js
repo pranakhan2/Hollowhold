@@ -1,5 +1,5 @@
-// Entry point. The game needs WebGL2 from its first line, so check for it before loading anything else.
-const canvas = document.getElementById('c');
+// Entry point. The game needs WebGL2 from its first line, so check for it before loading anything else. The check
+// uses a throwaway canvas, so that three.js gets to create the real one's context with its own settings.
 const busyMessage = document.getElementById('busy');
 
 function showFailure(message) {
@@ -7,7 +7,7 @@ function showFailure(message) {
   busyMessage.textContent = message;
 }
 
-if (!canvas.getContext('webgl2', { antialias: true })) {
+if (!document.createElement('canvas').getContext('webgl2')) {
   showFailure('This browser has no WebGL2 support.');
 } else {
   import('./start.js').catch((error) => {

@@ -4,7 +4,7 @@ import { W, cut, follow } from '../game/state.js';
 import { setFollow } from '../ui/status.js';
 import { clamp } from '../util/math.js';
 import { H, OP } from '../world/blocks.js';
-import { cv } from './gl.js';
+import { cv } from './scene.js';
 
 const FOV = (50 * Math.PI) / 180;
 const DEFAULT_SIZE = 128; // used before a world exists

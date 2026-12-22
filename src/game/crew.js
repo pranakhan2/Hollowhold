@@ -1,16 +1,13 @@
 // The crew in the game: sim/crew.js plus the 3D models for each person, redraws after digs and falling trees, and
 // regular refreshes of the status pill.
-import { CFG } from '../config.js';
-import { humanGeo } from '../models.js';
 import { markDirty } from '../render/chunks.js';
-import { gl, mkModel } from '../render/gl.js';
 import { rebuildMarks, rebuildSlots } from '../render/overlays.js';
+import { SCALE, createFigure, disposeFigure } from '../render/people.js';
 import { CREW, JOBS, createCrew } from '../sim/crew.js';
 import { renderCard } from '../ui/card.js';
 import { buildPeople, say, status } from '../ui/status.js';
 import { W, cits, msgT, sel, set } from './state.js';
 
-const SCALE = CFG.crew.drawScale;
 const STATUS_EVERY_SECONDS = 0.3;
 // A falling tree's shade and the ground it lands on reach this far.
 const TREE_REDRAW_RADIUS = 6;
@@ -20,13 +17,9 @@ let secondsToStatus = 0;
 
 /** Replaces the crew: new people for a new world, or `people` from a save. */
 function spawnCrew(people) {
-  for (const person of cits) for (const part in person.parts) gl.deleteVertexArray(person.parts[part].vao);
+  for (const person of cits) disposeFigure(person.figure);
   crew = createCrew(W, { say, dug, built, felled }, people);
-  for (const person of crew.cits) {
-    const parts = humanGeo(person.look);
-    for (const part in parts) parts[part] = mkModel(parts[part], false);
-    person.parts = parts;
-  }
+  for (const person of crew.cits) person.figure = createFigure(person.look);
   set.cits(crew.cits);
   buildPeople();
 }

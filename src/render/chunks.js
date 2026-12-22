@@ -1,8 +1,10 @@
 // Terrain is drawn in chunks of 16x16 columns, each remeshed only when something inside it changes (markDirty).
-// A chunk has three meshes: opaque blocks, water, and the ghost of the blocks above the cut level.
+// A chunk has three layers: opaque blocks, water, and the ghost of the blocks above the cut level. The ghost is
+// drawn in two passes: depth only, then a blended pass that draws only where depth is equal, so only the nearest
+// ghost surface shows and the layers behind it don't pile up.
 import { W, cut } from '../game/state.js';
 import { mesh } from '../world/mesh.js';
-import { freeMesh, mkMesh, upload } from './gl.js';
+import { ChunkMesh, ORDER, ghostDepthMaterial, ghostMaterial, terrainMaterial, waterMaterial } from './scene.js';
 
 const CH = 16;
 let chunks = [];
@@ -14,15 +16,32 @@ const chunksAcross = () => Math.ceil(W.N / CH);
 /** Throws away the old world's chunks and makes empty ones for the current world, all waiting to be meshed. */
 function initChunks() {
   for (const chunk of chunks) {
-    freeMesh(chunk.o);
-    freeMesh(chunk.w);
-    freeMesh(chunk.g);
+    chunk.o.dispose();
+    chunk.w.dispose();
+    chunk.g.dispose();
   }
   chunks = [];
   const across = chunksAcross();
   for (let cz = 0; cz < across; cz++) {
     for (let cx = 0; cx < across; cx++) {
-      chunks.push({ x0: cx * CH, z0: cz * CH, o: mkMesh(), w: mkMesh(), g: mkMesh(), faces: 0 });
+      const x0 = cx * CH;
+      const z0 = cz * CH;
+      chunks.push({
+        x0,
+        z0,
+        o: new ChunkMesh([{ material: terrainMaterial, order: ORDER.terrain }], x0, z0, CH),
+        w: new ChunkMesh([{ material: waterMaterial, order: ORDER.water }], x0, z0, CH),
+        g: new ChunkMesh(
+          [
+            { material: ghostDepthMaterial, order: ORDER.ghostDepth },
+            { material: ghostMaterial, order: ORDER.ghost },
+          ],
+          x0,
+          z0,
+          CH,
+        ),
+        faces: 0,
+      });
     }
   }
   dirtyAll();
@@ -52,12 +71,12 @@ function flushDirty() {
     const x1 = Math.min(chunk.x0 + CH, W.N);
     const z1 = Math.min(chunk.z0 + CH, W.N);
     const meshed = mesh(W, cut, chunk.x0, chunk.z0, x1, z1);
-    upload(chunk.o, meshed.O);
-    upload(chunk.w, meshed.Wt);
+    chunk.o.set(meshed.O);
+    chunk.w.set(meshed.Wt);
     chunk.faces = meshed.faces;
     // the ghost is only needed when the cut hides something
-    if (cut < W.maxY) upload(chunk.g, mesh(W, cut, chunk.x0, chunk.z0, x1, z1, true).O);
-    else chunk.g.count = 0;
+    if (cut < W.maxY) chunk.g.set(mesh(W, cut, chunk.x0, chunk.z0, x1, z1, true).O);
+    else chunk.g.clear();
   }
   dirty.clear();
   faces = chunks.reduce((total, chunk) => total + chunk.faces, 0);

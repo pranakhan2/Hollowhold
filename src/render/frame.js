@@ -1,10 +1,12 @@
-// The frame loop: steps the simulation, moves the camera, and draws everything.
+// The frame loop: steps the simulation, moves the camera, brings the three.js scene up to date and renders it.
 //
-// Draw order matters: the sky first (no depth), then opaque terrain, models, bushes and people, then the
-// see-through overlays, then water, and last the ghost of the terrain above the cut level.
+// The scene's objects live in scene.js, chunks.js, overlays.js, people.js and sky.js; each frame this file only
+// tells them what has changed (who is where, which instances to draw, which overlays to show). Draw order is by
+// renderOrder (scene.js ORDER): sky, opaque terrain, models and people, see-through overlays, water, and last the
+// ghost of the terrain above the cut level.
 import { audioFrame } from '../audio/audio.js';
 import { CFG } from '../config.js';
-import { SCALE, update } from '../game/crew.js';
+import { update } from '../game/crew.js';
 import { W, cits, cut, drag, follow, sel, speed, tool, vis } from '../game/state.js';
 import { ITEMS } from '../sim/items.js';
 import { keys } from '../ui/input.js';
@@ -13,88 +15,24 @@ import { TOOLINFO } from '../ui/tools.js';
 import { clamp } from '../util/math.js';
 import { H, OP } from '../world/blocks.js';
 import { FOV, cam, camD, eyeOf, groundAt, pan, updateCamera, zoom } from './camera.js';
-import { chunks, flushDirty } from './chunks.js';
+import { flushDirty } from './chunks.js';
 import { collectFittings } from './fittings.js';
-import { ID4, U, buildV, bushBare, bushRipe, cv, dVao, desV, gl, lineV, models, pg, prevF, prevV, slotV, texBare, texCanopy, texRipe } from './gl.js';
-import { RX4, RY4, S4, T4, lookAt, mul, persp } from './mat.js';
-import { rebuildBushes } from './overlays.js';
-import { drawSky, sky, updateSky } from './sky.js';
+import { lineV, placeFollowRing, placeShadows, prevF, prevV, rebuildBushes, setDragColour } from './overlays.js';
+import { poseFigure, sunk } from './people.js';
+import { THREE, camera, cv, ghostDepthMaterial, ghostMaterial, models, renderer, scene, shared, treeMaterial, world } from './scene.js';
+import { aimSky, sky, updateSky } from './sky.js';
 
-const SINK = CFG.crew.swimSink;
-const GHOST = CFG.view.ghostOpacity;
 const MAX_FRAME_SECONDS = 0.05; // longer frames (a stall, a hidden tab) are slowed down rather than skipped through
 const FADE_PEOPLE = 4; // how many people the shader clears foliage for
 const STONE_BRICKS = 8; // model index of the brick stack on stockpiles
 const LOG_PILE = 3; // model index of the log pile
-const BUILD_MARK_COLOUR = [0.3, 0.62, 1]; // blue, like a blueprint
+const FAR_PLANE = 5000;
 
-/** Per-model instance data for this frame: 8 floats per copy (see gl.js). */
+/** Per-model instance data for this frame: 8 floats per copy (see scene.js InstancedModel). */
 const instances = models.map(() => []);
 
-function drawModel(model, matrix) {
-  gl.uniformMatrix4fv(U.uModel, false, matrix);
-  gl.bindVertexArray(model.vao);
-  gl.drawArrays(gl.TRIANGLES, 0, model.count);
-}
-
-/** Draws a flat-coloured overlay (gl.js flatVao) in `colour` with opacity `alpha`. */
-function drawFlat(overlay, mode, colour, alpha) {
-  if (!overlay.n) return;
-  gl.uniform3f(U.uFlatC, colour[0], colour[1], colour[2]);
-  gl.uniform1f(U.uAlpha, alpha);
-  gl.bindVertexArray(overlay.vao);
-  gl.drawArrays(mode, 0, overlay.n);
-}
-
-/**
- * How far down a person is drawn for swimming. c.sink (0 to 1) is eased in and out by the crew step; a swimmer
- * floats with the water line about chest-high and bobs.
- */
-function sunk(person, time) {
-  const sinkAmount = person.sink || 0;
-  if (!sinkAmount) return 0;
-  return -SINK * sinkAmount + 0.04 * sinkAmount * Math.sin(time * 2.2 + person.id * 1.7);
-}
-
-/** Draws one person from their parts (models.js humanGeo), swinging legs and arms for walking, swimming or work. */
-function drawCitizen(person, time) {
-  const parts = person.parts;
-  const swimming = (person.sink || 0) > 0.5 && person.mode !== 'work';
-  const walking = person.mode === 'walk' && !swimming;
-  const working = person.mode === 'work';
-  const legSwing = walking ? Math.sin(person.phase) * 0.6 : swimming ? Math.sin(person.phase * 1.4) * 0.25 : 0;
-  const bob = walking ? Math.abs(Math.sin(person.phase)) * 0.04 : 0;
-
-  const base = mul(mul(T4(person.px, person.py + sunk(person, time), person.pz), RY4(person.face)), S4(SCALE));
-  const upperBody = mul(base, T4(0, bob, 0));
-
-  let rightArm = walking ? -legSwing * 0.8 : 0;
-  let leftArm = walking ? legSwing * 0.8 : 0;
-  if (swimming) {
-    const stroke = person.phase * 0.7;
-    rightArm = -1.6 + 1.2 * Math.sin(stroke);
-    leftArm = -1.6 + 1.2 * Math.sin(stroke + Math.PI);
-  }
-  if (working && person.job.type === 'forage') {
-    rightArm = -1.3 + 0.35 * Math.sin(person.act * 9);
-    leftArm = -1.3 + 0.35 * Math.sin(person.act * 9 + 2);
-  } else if (working) {
-    // a tool swing every 0.85 s: raised slowly for 72% of it, then brought down hard
-    const swing = (person.act % 0.85) / 0.85;
-    rightArm = swing < 0.72 ? -1 - 1.8 * (swing / 0.72) : -2.8 + 1.8 * ((swing - 0.72) / 0.28);
-    leftArm = rightArm * 0.35;
-  }
-  if (person.carry) {
-    rightArm = leftArm = -1.25;
-  }
-
-  const toolArm = working && (person.job.type === 'mine' || person.job.type === 'build') ? parts.armP : working && person.job.type === 'fell' ? parts.armR : parts.armE;
-  drawModel(parts.body, upperBody);
-  drawModel(parts.legL, mul(base, mul(T4(-0.09, 0.36, 0), RX4(legSwing))));
-  drawModel(parts.legR, mul(base, mul(T4(0.09, 0.36, 0), RX4(-legSwing))));
-  drawModel(parts.armL, mul(upperBody, mul(T4(-0.255, 0.7, 0), RX4(leftArm))));
-  drawModel(toolArm, mul(upperBody, mul(T4(0.255, 0.7, 0), RX4(rightArm))));
-}
+camera.fov = (FOV * 180) / Math.PI;
+const clearColour = new THREE.Color();
 
 /** Keyboard controls (desktop): WASD or arrows pan, Q and E turn, + and - zoom. */
 function handleKeys() {
@@ -134,7 +72,6 @@ function moveFocus(dt) {
   if (cam.ty < y + 1.05) cam.ty = y + 1.05;
 }
 
-const fadePositions = new Float32Array(FADE_PEOPLE * 3);
 let lastSeconds = 0;
 
 function frame(nowMs) {
@@ -154,73 +91,72 @@ function frame(nowMs) {
   }
   const drawStart = performance.now();
 
-  const pixelRatio = Math.min(devicePixelRatio || 1, CFG.view.maxPixelRatio);
-  const width = Math.round(cv.clientWidth * pixelRatio);
-  const height = Math.round(cv.clientHeight * pixelRatio);
-  if (cv.width !== width || cv.height !== height) {
-    cv.width = width;
-    cv.height = height;
-  }
+  const aspect = fitCanvas();
   updateSky(time);
   const horizon = sky.horizon;
-  gl.viewport(0, 0, width, height);
-  gl.clearColor(horizon[0], horizon[1], horizon[2], 1);
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  if (W) drawWorld(time, width / height, dt);
+  clearColour.setRGB(horizon[0], horizon[1], horizon[2]);
+  renderer.setClearColor(clearColour, 1);
+  world.visible = !!W;
+  if (W) updateScene(time, aspect, dt);
+  renderer.render(scene, camera);
   // "meshing" also holds the sound and camera work, which is small next to rebuilding a chunk
   recordFrame(nowMs, meshStart - simStart, drawStart - meshStart, performance.now() - drawStart);
   requestAnimationFrame(frame);
 }
 
-function drawWorld(time, aspect, dt) {
+/** Keeps the drawing buffer the size of the canvas on screen, in device pixels. Returns the aspect ratio. */
+function fitCanvas() {
+  const pixelRatio = Math.min(devicePixelRatio || 1, CFG.view.maxPixelRatio);
+  const width = Math.round(cv.clientWidth * pixelRatio);
+  const height = Math.round(cv.clientHeight * pixelRatio);
+  // sized in device pixels directly (the CSS decides the canvas's size on the page, so its style is left alone)
+  if (cv.width !== width || cv.height !== height) renderer.setSize(width, height, false);
+  return width / height;
+}
+
+/** Brings everything in the scene up to date for this frame. */
+function updateScene(time, aspect, dt) {
   const eye = eyeOf();
+  camera.aspect = aspect;
   // the near plane moves in with the camera, so close-ups don't clip, and out with it, for depth precision
-  const viewProjection = mul(persp(FOV, aspect, clamp(camD * 0.2, 0.04, 0.3), 5000), lookAt(eye, [cam.tx, cam.ty, cam.tz]));
+  camera.near = clamp(camD * 0.2, 0.04, 0.3);
+  camera.far = FAR_PLANE;
+  camera.position.set(eye[0], eye[1], eye[2]);
+  camera.lookAt(cam.tx, cam.ty, cam.tz);
+  camera.updateProjectionMatrix();
+  aimSky(eye, aspect, time);
+
   const N = W.N;
-  drawSky(eye, aspect, time);
-
-  gl.useProgram(pg);
-  gl.uniformMatrix4fv(U.uM, false, viewProjection);
-  gl.uniformMatrix4fv(U.uModel, false, ID4);
-  gl.uniform1f(U.uT, time);
-  gl.uniform3fv(U.uEye, eye);
-  gl.uniform3fv(U.uSun, sky.sun);
-  gl.uniform3fv(U.uFog, sky.horizon);
-  gl.uniform1f(U.uFogN, camD + N * 0.35);
-  gl.uniform1f(U.uFogF, camD + N * 1.7);
-  gl.enable(gl.DEPTH_TEST);
-  gl.enable(gl.CULL_FACE);
-  gl.disable(gl.BLEND);
-  gl.depthMask(true);
-  gl.uniform1f(U.uWater, 0);
-  gl.uniform1f(U.uAlpha, 1);
-  gl.uniform1f(U.uFlat, 0);
-  gl.uniform1f(U.uFade, 0);
-
-  gl.uniform1f(U.uTer, 1);
-  for (const chunk of chunks) {
-    if (!chunk.o.count) continue;
-    gl.bindVertexArray(chunk.o.vao);
-    gl.drawElements(gl.TRIANGLES, chunk.o.count, gl.UNSIGNED_INT, 0);
-  }
-  gl.uniform1f(U.uTer, 0);
+  shared.uT.value = time;
+  shared.uEye.value = eye;
+  shared.uSun.value = sky.sun;
+  shared.uFog.value = sky.horizon;
+  shared.uFogN.value = camD + N * 0.35;
+  shared.uFogF.value = camD + N * 1.7;
+  shared.uCut.value = cut;
 
   const shown = cits.filter((person) => vis(person.c[1]));
+  for (const person of cits) {
+    person.figure.root.visible = shown.includes(person);
+    if (person.figure.root.visible) poseFigure(person, time);
+  }
   collectInstances(shown, time);
   collectFittings(W, instances, shown, vis, dt);
+  models.forEach((model, index) => model.set(instances[index]));
   const fadeCount = setFadePeople(shown, time);
-  drawInstances(fadeCount);
-  drawBushes();
-  for (const person of shown) drawCitizen(person, time);
-  gl.uniformMatrix4fv(U.uModel, false, ID4);
-  gl.bindVertexArray(null);
+  treeMaterial.uniforms.uFade.value = fadeCount ? 2.2 + camD * 0.025 : 0;
 
-  drawOverlays(shown);
-  drawWater();
-  if (cut < W.maxY) drawGhost();
-  gl.depthMask(true);
-  gl.disable(gl.BLEND);
-  gl.bindVertexArray(null);
+  placeShadows(shown.filter((person) => !(person.sink > 0.5))); // no shadow while swimming
+  placeFollowRing(follow && vis(follow.c[1]) ? follow : null);
+  lineV.show(!!sel && tool === 'inspect' && sel.type !== 'cit');
+  prevF.show(!!drag);
+  prevV.show(!!drag);
+  if (drag) setDragColour(TOOLINFO[tool].col);
+
+  // the ghost is only there when the cut hides something
+  const ghostShown = cut < W.maxY;
+  ghostDepthMaterial.visible = ghostShown;
+  ghostMaterial.visible = ghostShown;
 }
 
 // Where up to five things sit on one stockpile tile, for ore and berries: four corners, then one on top.
@@ -288,143 +224,17 @@ function collectInstances(shown, time) {
 
 /** Tells the shader where the people are, so leaves turn see-through only along the line from the camera to each. */
 function setFadePeople(shown, time) {
+  const positions = shared.uChar.value;
   let count = 0;
   for (const person of shown) {
     if (count >= FADE_PEOPLE) break;
-    fadePositions[count * 3] = person.px;
-    fadePositions[count * 3 + 1] = person.py + 0.7 + sunk(person, time);
-    fadePositions[count * 3 + 2] = person.pz;
+    positions[count * 3] = person.px;
+    positions[count * 3 + 1] = person.py + 0.7 + sunk(person, time);
+    positions[count * 3 + 2] = person.pz;
     count++;
   }
-  gl.uniform3fv(U.uChar, fadePositions);
-  gl.uniform1i(U.uNC, count);
+  shared.uNC.value = count;
   return count;
 }
 
-/** Draws every instanced model in one call each; trees (models 0 to 2) get the leaf texture and the fade. */
-function drawInstances(fadeCount) {
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, texCanopy);
-  gl.uniform1i(U.uS, 0);
-  gl.uniform1f(U.uTexK, 1.7);
-  for (let k = 0; k < models.length; k++) {
-    const model = models[k];
-    const count = instances[k].length / 8;
-    if (!count) continue;
-    const isTree = k < 3;
-    gl.uniform1f(U.uFade, isTree && fadeCount ? 2.2 + camD * 0.025 : 0);
-    gl.uniform1f(U.uTex, isTree ? 1 : 0);
-    gl.bindVertexArray(model.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, model.ib);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instances[k]), gl.DYNAMIC_DRAW);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, model.count, count);
-  }
-  gl.uniform1f(U.uFade, 0);
-  gl.uniform1f(U.uTex, 0);
-}
-
-/** Bushes are cut-out cubes seen from inside too, so they are drawn without back-face culling. */
-function drawBushes() {
-  if (!bushRipe.count && !bushBare.count) return;
-  gl.disable(gl.CULL_FACE);
-  gl.uniform1f(U.uTex, 1);
-  gl.uniform1f(U.uTexK, 1);
-  gl.activeTexture(gl.TEXTURE0);
-  gl.uniform1i(U.uS, 0);
-  for (const [mesh, texture] of [[bushRipe, texRipe], [bushBare, texBare]]) {
-    if (!mesh.count) continue;
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.bindVertexArray(mesh.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
-  }
-  gl.uniform1f(U.uTex, 0);
-  gl.enable(gl.CULL_FACE);
-}
-
-/**
- * The see-through flat overlays: stockpile tiles, dig marks, shadows under people, the ring under the followed
- * person, the selection box and the region being dragged. Pulled slightly toward the camera so they sit on the
- * surfaces they mark without flickering.
- */
-function drawOverlays(shown) {
-  gl.uniform1f(U.uFlat, 1);
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  gl.depthMask(false);
-  gl.enable(gl.POLYGON_OFFSET_FILL);
-  gl.polygonOffset(-2, -2);
-  drawFlat(slotV, gl.TRIANGLES, [0.95, 0.72, 0.35], 0.5);
-  gl.disable(gl.CULL_FACE);
-  drawFlat(desV, gl.TRIANGLES, [1, 0.45, 0.12], 0.42);
-  drawFlat(buildV, gl.TRIANGLES, BUILD_MARK_COLOUR, 0.14);
-
-  const DISC_VERTICES = 16;
-  gl.uniform3f(U.uFlatC, 0, 0, 0);
-  gl.uniform1f(U.uAlpha, 0.3);
-  gl.bindVertexArray(dVao);
-  for (const person of shown) {
-    if (person.sink > 0.5) continue; // no shadow while swimming
-    gl.uniformMatrix4fv(U.uModel, false, new Float32Array(T4(person.px, Math.round(person.py), person.pz)));
-    gl.drawArrays(gl.TRIANGLE_FAN, 0, DISC_VERTICES);
-  }
-  if (follow && vis(follow.c[1])) {
-    gl.uniform3f(U.uFlatC, 1, 0.55, 0.2);
-    gl.uniform1f(U.uAlpha, 0.55);
-    gl.uniformMatrix4fv(U.uModel, false, new Float32Array(mul(T4(follow.px, Math.round(follow.py) + 0.01, follow.pz), S4(1.35))));
-    gl.drawArrays(gl.TRIANGLE_FAN, 0, DISC_VERTICES);
-  }
-  gl.uniformMatrix4fv(U.uModel, false, ID4);
-  gl.disable(gl.POLYGON_OFFSET_FILL);
-  gl.enable(gl.CULL_FACE);
-
-  if (sel && tool === 'inspect' && sel.type !== 'cit') drawFlat(lineV, gl.LINES, [1, 0.55, 0.2], 1);
-  if (drag) {
-    gl.disable(gl.CULL_FACE);
-    drawFlat(prevF, gl.TRIANGLES, TOOLINFO[tool].col, 0.2);
-    gl.enable(gl.CULL_FACE);
-    drawFlat(prevV, gl.LINES, [1, 1, 1], 1);
-  }
-  gl.uniform1f(U.uFlat, 0);
-}
-
-function drawWater() {
-  gl.uniform1f(U.uWater, 1);
-  gl.uniform1f(U.uAlpha, 0.8);
-  for (const chunk of chunks) {
-    if (!chunk.w.count) continue;
-    gl.bindVertexArray(chunk.w.vao);
-    gl.drawElements(gl.TRIANGLES, chunk.w.count, gl.UNSIGNED_INT, 0);
-  }
-}
-
-/**
- * The terrain above the cut, as a one-layer ghost: a depth-only pass first, then a blended pass that draws only
- * where depth is EQUAL, so only the nearest ghost surface shows and the layers behind it don't pile up.
- */
-function drawGhost() {
-  gl.uniform1f(U.uWater, 0);
-  gl.enable(gl.CULL_FACE);
-  const drawGhostChunks = () => {
-    for (const chunk of chunks) {
-      if (!chunk.g.count) continue;
-      gl.bindVertexArray(chunk.g.vao);
-      gl.drawElements(gl.TRIANGLES, chunk.g.count, gl.UNSIGNED_INT, 0);
-    }
-  };
-  gl.disable(gl.BLEND);
-  gl.colorMask(false, false, false, false);
-  gl.depthMask(true);
-  drawGhostChunks();
-  gl.colorMask(true, true, true, true);
-  gl.depthMask(false);
-  gl.depthFunc(gl.EQUAL);
-  gl.enable(gl.BLEND);
-  gl.uniform1f(U.uGhost, 1);
-  gl.uniform1f(U.uCut, cut);
-  gl.uniform1f(U.uAlpha, GHOST);
-  drawGhostChunks();
-  gl.uniform1f(U.uGhost, 0);
-  gl.depthFunc(gl.LESS);
-}
-
-export { frame, drawModel, drawFlat, drawCitizen };
+export { frame };

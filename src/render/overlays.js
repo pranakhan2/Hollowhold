@@ -1,10 +1,119 @@
-// Bushes and flat overlays: dig and build marks, stockpile tiles, selection and drag boxes. Each rebuild fills one of the
-// vertex arrays from gl.js; frame.js draws them.
+// Bushes and flat overlays: dig and build marks, stockpile tiles, shadows under people, selection and drag boxes.
+// The overlays are three.js meshes and lines in plain see-through colours (three's own basic materials), drawn
+// after the opaque world and pulled slightly toward the camera so they sit on the surfaces they mark without
+// flickering. Each rebuild replaces one overlay's vertices; frame.js decides which are shown.
 import { W, cut, vis } from '../game/state.js';
 import { Geo } from '../models.js';
 import { clamp } from '../util/math.js';
 import { H, OP } from '../world/blocks.js';
-import { buildV, bushBare, bushRipe, desV, fillModel, gl, slotV } from './gl.js';
+import { ORDER, SEE_THROUGH, THREE, bushBare, bushRipe, world } from './scene.js';
+
+/** A see-through flat colour; `onSurface` pulls it toward the camera so it doesn't flicker against the block under it. */
+function flatMaterial(colour, opacity, { bothSides = false, onSurface = false } = {}) {
+  return new THREE.MeshBasicMaterial({
+    color: new THREE.Color().setRGB(colour[0], colour[1], colour[2]),
+    ...SEE_THROUGH,
+    opacity,
+    depthWrite: false,
+    side: bothSides ? THREE.DoubleSide : THREE.FrontSide,
+    polygonOffset: onSurface,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+}
+
+const lineMaterial = (colour) => new THREE.LineBasicMaterial({ color: new THREE.Color().setRGB(colour[0], colour[1], colour[2]), ...SEE_THROUGH, depthWrite: false });
+
+const NO_VERTICES = new THREE.BufferGeometry();
+
+/**
+ * One overlay: triangles or line segments whose vertices set() replaces. It is drawn when it has vertices and
+ * show() hasn't hidden it.
+ */
+class Overlay {
+  constructor(material, order, asLines = false) {
+    this.object = asLines ? new THREE.LineSegments(NO_VERTICES, material) : new THREE.Mesh(NO_VERTICES, material);
+    this.object.renderOrder = order;
+    this.object.frustumCulled = false;
+    this.object.matrixAutoUpdate = false;
+    this.object.visible = false;
+    this.material = material;
+    this.wanted = true;
+    world.add(this.object);
+  }
+
+  /** Replaces the overlay's vertices with `vertices` (x, y, z, ...). */
+  set(vertices) {
+    if (this.object.geometry !== NO_VERTICES) this.object.geometry.dispose();
+    if (vertices.length) {
+      this.object.geometry = new THREE.BufferGeometry();
+      this.object.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertices), 3));
+    } else {
+      this.object.geometry = NO_VERTICES;
+    }
+    this.refresh();
+  }
+
+  clear() {
+    this.set([]);
+  }
+
+  /** Whether the overlay should be drawn at the moment (it still needs vertices to appear). */
+  show(wanted) {
+    this.wanted = wanted;
+    this.refresh();
+  }
+
+  refresh() {
+    this.object.visible = this.wanted && this.object.geometry !== NO_VERTICES;
+  }
+}
+
+const BUILD_MARK_COLOUR = [0.3, 0.62, 1]; // blue, like a blueprint
+const SELECTION_COLOUR = [1, 0.55, 0.2];
+
+const slotV = new Overlay(flatMaterial([0.95, 0.72, 0.35], 0.5, { onSurface: true }), ORDER.stockpiles); // stockpile tiles
+const desV = new Overlay(flatMaterial([1, 0.45, 0.12], 0.42, { bothSides: true, onSurface: true }), ORDER.digMarks); // blocks marked for digging
+const buildV = new Overlay(flatMaterial(BUILD_MARK_COLOUR, 0.14, { bothSides: true, onSurface: true }), ORDER.buildMarks); // cells marked for building
+const lineV = new Overlay(lineMaterial(SELECTION_COLOUR), ORDER.selection, true); // selection box
+const prevF = new Overlay(flatMaterial([1, 1, 1], 0.2, { bothSides: true }), ORDER.dragFill); // fill of the region being dragged
+const prevV = new Overlay(lineMaterial([1, 1, 1]), ORDER.dragOutline, true); // its outline
+
+/** Sets the colour of the region being dragged, which follows the tool in use. */
+function setDragColour(colour) {
+  prevF.material.color.setRGB(colour[0], colour[1], colour[2]);
+}
+
+// A flat disc of 14 segments, just above the floor: the shadow under each person, and the ring under the followed one.
+const discGeometry = new THREE.CircleGeometry(0.42, 14).rotateX(-Math.PI / 2).translate(0, 0.03, 0);
+const shadowMaterial = flatMaterial([0, 0, 0], 0.3, { bothSides: true, onSurface: true });
+const shadows = [];
+
+function makeDisc(material, order) {
+  const disc = new THREE.Mesh(discGeometry, material);
+  disc.renderOrder = order;
+  disc.visible = false;
+  world.add(disc);
+  return disc;
+}
+const followRing = makeDisc(flatMaterial(SELECTION_COLOUR, 0.55, { bothSides: true, onSurface: true }), ORDER.followRing);
+followRing.scale.setScalar(1.35);
+
+/** Puts a shadow on the floor under each of `people` (anything with px, py, pz), and hides the rest. */
+function placeShadows(people) {
+  while (shadows.length < people.length) shadows.push(makeDisc(shadowMaterial, ORDER.shadows));
+  shadows.forEach((shadow, index) => {
+    const person = people[index];
+    shadow.visible = !!person;
+    if (person) shadow.position.set(person.px, Math.round(person.py), person.pz);
+  });
+}
+
+/** Puts the ring under `person`, or hides it when there is nobody to mark. */
+function placeFollowRing(person) {
+  followRing.visible = !!person;
+  if (person) followRing.position.set(person.px, Math.round(person.py) + 0.01, person.pz);
+}
 
 // The six faces of a box as corner numbers (see boxCorner), in the order +x, -x, +y, -y, +z, -z.
 const BOX_FACES = [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]];
@@ -48,8 +157,8 @@ function rebuildBushes() {
     model.box(bush.x + 0.05, bush.y, bush.z + 0.05, bush.x + 0.95, bush.y + 0.84, bush.z + 0.95, colour);
     model.box(bush.x + 0.22, bush.y, bush.z + 0.22, bush.x + 0.78, bush.y + 0.62, bush.z + 0.78, colour);
   }
-  fillModel(bushRipe, ripe);
-  fillModel(bushBare, bare);
+  bushRipe.set(ripe);
+  bushBare.set(bare);
 }
 
 /** Rebuilds the job marks: dig marks, and the blocks waiting to be built. */
@@ -114,11 +223,9 @@ function rebuildSlots() {
   setFlat(slotV, vertices);
 }
 
-/** Uploads `vertices` (x, y, z, ...) into flat vertex array `target`. */
+/** Replaces overlay `target`'s vertices with `vertices` (x, y, z, ...). */
 function setFlat(target, vertices) {
-  gl.bindBuffer(gl.ARRAY_BUFFER, target.b);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
-  target.n = vertices.length / 3;
+  target.set(vertices);
 }
 
 /** Fills `target` with the edges of the box from `low` to `high`, as lines. */
@@ -135,4 +242,4 @@ function boxFill(target, low, high) {
   setFlat(target, vertices);
 }
 
-export { rebuildBushes, rebuildMarks, rebuildSlots, setFlat, boxLines, boxFill };
+export { slotV, desV, buildV, lineV, prevF, prevV, setDragColour, placeShadows, placeFollowRing, rebuildBushes, rebuildMarks, rebuildSlots, setFlat, boxLines, boxFill };

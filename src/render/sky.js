@@ -1,5 +1,5 @@
 // The sky: a gradient dome, a sun with a soft glow, and drifting clouds, drawn as one full-screen triangle behind
-// everything. `sky` is the single source of the light: the terrain shader takes its sun direction and fogs to its
+// everything (a three.js mesh with its own shader, first in the draw order and with depth off). `sky` is the single source of the light: the terrain shader takes its sun direction and fogs to its
 // horizon colour, so the far terrain melts into the sky.
 //
 // Future day/night and weather go in updateSky: move sky.sun and blend the colours over the day, raise sky.cover
@@ -7,7 +7,7 @@
 import { CFG } from '../config.js';
 import { cross, nrm } from '../util/math.js';
 import { FOV, cam } from './camera.js';
-import { gl } from './gl.js';
+import { ORDER, THREE, noiseTexture, world } from './scene.js';
 
 const SKY_CONFIG = CFG.view.sky;
 const sky = {
@@ -26,20 +26,21 @@ const sky = {
 /** Called every frame with the time in seconds. Empty for now: the hook for day and night, and weather. */
 function updateSky(time) {}
 
-// The vertex shader makes one triangle that covers the screen from the vertex number alone (no buffers), and gives
-// each pixel its view direction: forward uF plus right uR and up uU, scaled by the field of view (uK).
-const VS = `#version 300 es
+// The mesh is one triangle that covers the screen, its corners given straight in screen space. The vertex shader
+// gives each pixel its view direction: forward uF plus right uR and up uU, scaled by the field of view (uK).
+// (Sources for THREE.RawShaderMaterial with glslVersion GLSL3, which adds the #version line.)
+const VS = `precision highp float;
+in vec3 position;
 uniform vec3 uF, uR, uU;
 uniform vec2 uK;
 out vec3 vDirection;
 void main() {
-  vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1.;
+  vec2 corner = position.xy;
   vDirection = uF + corner.x * uK.x * uR + corner.y * uK.y * uU;
   gl_Position = vec4(corner, 1., 1.);
 }`;
 
-const FS = `#version 300 es
-precision highp float;
+const FS = `precision highp float;
 precision highp sampler3D;
 in vec3 vDirection;
 uniform vec3 uSun, uZen, uHor, uSunC;
@@ -95,56 +96,50 @@ void main() {
   outColour = vec4(colour, 1.);
 }`;
 
-function compileShader(type, source) {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(shader);
-  return shader;
-}
+const uniforms = {
+  uF: { value: [0, 0, -1] },
+  uR: { value: [1, 0, 0] },
+  uU: { value: [0, 1, 0] },
+  uK: { value: [1, 1] },
+  uSun: { value: sky.sun },
+  uZen: { value: sky.zenith },
+  uHor: { value: sky.horizon },
+  uSunC: { value: sky.sunColour },
+  uT: { value: 0 },
+  uCover: { value: sky.cover },
+  uWind: { value: sky.wind },
+  uCloudDrop: { value: sky.cloudDrop },
+  uSunDrop: { value: sky.sunDrop },
+  uNz: { value: noiseTexture },
+};
 
-const program = gl.createProgram();
-gl.attachShader(program, compileShader(gl.VERTEX_SHADER, VS));
-gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, FS));
-gl.linkProgram(program);
+const screenTriangle = new THREE.BufferGeometry();
+screenTriangle.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+const skyMaterial = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, uniforms, depthTest: false, depthWrite: false });
+const skyMesh = new THREE.Mesh(screenTriangle, skyMaterial);
+skyMesh.renderOrder = ORDER.sky;
+skyMesh.frustumCulled = false; // its corners are screen positions, not places in the world
+skyMesh.matrixAutoUpdate = false;
+world.add(skyMesh);
 
-const U = {};
-for (const name of ['uF', 'uR', 'uU', 'uK', 'uSun', 'uZen', 'uHor', 'uSunC', 'uT', 'uCover', 'uWind', 'uCloudDrop', 'uSunDrop', 'uNz']) {
-  U[name] = gl.getUniformLocation(program, name);
-}
-// WebGL2 needs a vertex array bound to draw, even one with no attributes
-const emptyVertexArray = gl.createVertexArray();
-gl.useProgram(program);
-gl.uniform1i(U.uNz, 1); // the noise cube on texture unit 1 (gl.js)
-
-/** Draws the sky for a camera at `eye`. It draws with depth off, so call it first and draw the world over it. */
-function drawSky(eye, aspect, time) {
+/** Points the sky at what a camera at `eye` sees, and passes on the current light and weather from `sky`. */
+function aimSky(eye, aspect, time) {
   const forward = nrm([cam.tx - eye[0], cam.ty - eye[1], cam.tz - eye[2]]);
   const right = nrm(cross(forward, [0, 1, 0]));
-  const up = cross(right, forward);
   const halfHeight = Math.tan(FOV / 2);
-  gl.useProgram(program);
-  gl.disable(gl.DEPTH_TEST);
-  gl.disable(gl.CULL_FACE);
-  gl.disable(gl.BLEND);
-  gl.depthMask(false);
-  gl.uniform3fv(U.uF, forward);
-  gl.uniform3fv(U.uR, right);
-  gl.uniform3fv(U.uU, up);
-  gl.uniform2f(U.uK, halfHeight * aspect, halfHeight);
-  gl.uniform3fv(U.uSun, sky.sun);
-  gl.uniform3fv(U.uZen, sky.zenith);
-  gl.uniform3fv(U.uHor, sky.horizon);
-  gl.uniform3fv(U.uSunC, sky.sunColour);
-  gl.uniform1f(U.uT, time);
-  gl.uniform1f(U.uCover, sky.cover);
-  gl.uniform1f(U.uWind, sky.wind);
-  gl.uniform1f(U.uCloudDrop, sky.cloudDrop);
-  gl.uniform1f(U.uSunDrop, sky.sunDrop);
-  gl.bindVertexArray(emptyVertexArray);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.bindVertexArray(null);
-  gl.depthMask(true);
+  uniforms.uF.value = forward;
+  uniforms.uR.value = right;
+  uniforms.uU.value = cross(right, forward);
+  uniforms.uK.value = [halfHeight * aspect, halfHeight];
+  uniforms.uSun.value = sky.sun;
+  uniforms.uZen.value = sky.zenith;
+  uniforms.uHor.value = sky.horizon;
+  uniforms.uSunC.value = sky.sunColour;
+  uniforms.uT.value = time;
+  uniforms.uCover.value = sky.cover;
+  uniforms.uWind.value = sky.wind;
+  uniforms.uCloudDrop.value = sky.cloudDrop;
+  uniforms.uSunDrop.value = sky.sunDrop;
 }
 
-export { sky, updateSky, drawSky };
+export { sky, updateSky, aimSky };

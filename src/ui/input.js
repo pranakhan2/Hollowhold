@@ -3,7 +3,8 @@
 import { cut, drag, set, tool } from '../game/state.js';
 import { setCut } from '../game/world.js';
 import { cam, pan, rotate, zoom } from '../render/camera.js';
-import { cv, prevF, prevV } from '../render/gl.js';
+import { prevF, prevV } from '../render/overlays.js';
+import { cv } from '../render/scene.js';
 import { pick } from '../render/pick.js';
 import { renderCard } from './card.js';
 import { closeSheets, openSheet } from './sheets.js';
@@ -32,7 +33,8 @@ function twoFingers() {
 
 function cancelDrag() {
   set.drag(null);
-  prevV.n = prevF.n = 0;
+  prevV.clear();
+  prevF.clear();
   renderCard();
 }
 

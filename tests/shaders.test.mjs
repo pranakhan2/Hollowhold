@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const src = p => readFileSync(new URL(`../src/render/${p}`, import.meta.url), 'utf8');
-// shader sources are template literals that start with #version
-const stages = text => [...text.matchAll(/const (\w+)\s*=\s*`(#version[\s\S]*?)`;/g)].map(([, name, body]) => ({ name, body }));
+// shader sources are the template literals named VS and FS (three.js adds the #version line when it compiles them)
+const stages = text => [...text.matchAll(/const (VS|FS)\s*=\s*`([\s\S]*?)`;/g)].map(([, name, body]) => ({ name, body }));
 
 for (const file of ['shaders.js', 'sky.js']) test(`${file}: every uniform used is declared in its own stage`, () => {
   const all = stages(src(file));
